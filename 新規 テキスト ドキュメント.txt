@@ -1,234 +1,407 @@
-	入力チェックについて、チェック条件のパターンを網羅的に確認する。	test1	引数が指定されていない場合		引数が足りない場合の動作が確認できること		引数なし	"戻り値は1で返却される
-ログに[e.p.9013]がで出力される
-エラー内容：引数は2個または3個指定してください。指定された引数の数：0"								
-		test2	コピー元ファイルが空文字の場合		コピー元が空文字の場合の動作が確認できること		/efs_test/out/new.csv	"戻り値は1で返却される
-ログに[e.p.9013]がで出力される
-エラー内容：コピー元またはコピー先が空です。"					 			
-		test46	上書きオプションが空文字の場合		上書きオプションができないこと	"S3に test/sample.csv が存在する。	"	s3://test-bucket/test/sample.csv　””	"戻り値は1で返却される
-ログに[e.p.9013]がで出力される
-エラー内容：上書きオプションにはtrueまたはfalseを指定してください。"								
-		test3	コピー先パスが未指定の場合		コピー先パスがない場合の動作が確認できること	"S3に test/sample.csv が存在する。	"	s3://test-bucket/test/sample.csv	"戻り値は1で返却される
-ログに[e.p.9013]が出力される
-エラー内容：引数は2個または3個指定してください。指定された引数の数：1"								
-		test4	コピー先パスが空文字の場合		コピー先が空文字の場合の動作が確認できること	S3に test/sample.csv が存在する。	s3://test-bucket/test/sample.csv ""	"戻り値は1で返却される
-ログに[e.p.9013]が出力される
-エラー内容：コピー元またはコピー先が空です"								
-		test5	"コピー元が「S3://」「/」のどちらでも始まらない場合
-(S3相対パス)"		上書きオプションが空文字の場合の動作が確認できること	S3パスでもEFSパスでもない指定が異常になること 	abc.txt s3://test-bucket/test/up.csv	"戻り値は1で返却される
+""	"入力チェックについて、チェック条件のパターンを網羅的に確認する。"	"test1"	"引数が指定されていない場合"	""	"引数が足りない場合の動作が確認できること"	""	"引数なし"	"戻り値は1で返却される
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：引数は2個または3個指定してください。"
+""	""	"test54"	"引数が4個以上の場合"	""	"引数が多い場合の動作が確認できること"	"S3に test/sample.csv が存在する。"	"s3://test-bucket/test/sample.csv /efs_test/out/new.csv true extra"	"戻り値は1で返却される
+コピー先にファイルが作成されない
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：引数は2個または3個指定してください。"
+""	""	"test2"	"コピー元が空文字の場合"	""	"コピー元が空文字の場合の動作が確認できること"	""	""""" /efs_test/out/new.csv"	"戻り値は1で返却される
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：コピー元またはコピー先が空です。"
+""	""	"test3"	"コピー先パスが未指定の場合"	""	"コピー先パスがない場合の動作が確認できること"	"S3に test/sample.csv が存在する。"	"s3://test-bucket/test/sample.csv"	"戻り値は1で返却される
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：引数は2個または3個指定してください。"
+""	""	"test4"	"コピー先パスが空文字の場合"	""	"コピー先が空文字の場合の動作が確認できること"	"S3に test/sample.csv が存在する。"	"s3://test-bucket/test/sample.csv """""	"戻り値は1で返却される
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：コピー元またはコピー先が空です。"
+""	""	"test46"	"上書きオプションが空文字の場合"	""	"上書きオプションが空文字の場合の動作が確認できること"	"S3に test/sample.csv が存在する。"	"s3://test-bucket/test/sample.csv /efs_test/out/new.csv """""	"戻り値は1で返却される
+コピー先にファイルが作成されない
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：上書きオプションにはtrueまたはfalseを指定してください。"
+""	""	"test11"	"上書きオプションがtrue/false以外の場合"	""	"true/false以外の値が異常になること"	"S3に test/sample.csv が存在する。"	"s3://test-bucket/test/sample.csv /efs_test/out/new.csv yes"	"戻り値は1で返却される
+コピー先にファイルが作成されない
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：上書きオプションにはtrueまたはfalseを指定してください。"
+""	""	"test5"	"コピー元が「s3://」「/」のどちらでも始まらない場合（相対パス）"	""	"S3パスでもEFSパスでもない指定が異常になること"	""	"abc.txt s3://test-bucket/test/up.csv"	"戻り値は1で返却される
 S3にオブジェクトが作成されない
-ログに[e.p.9013]が出力される
-エラー内容：パスにはS3 URIまたは絶対パスを指定してください"								
-		test6	コピー先が「S3://」「/」のどちらでも始まらない場合（EFS相対パス）		相対パスの指定が異常になること	S3に test/sample.csv が存在する。	"s3://test-bucket/test/sample.csv efs_test/out/new.csv	"	"戻り値は1で返却される
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：パスにはS3 URIまたは絶対パスを指定してください。"
+""	""	"test6"	"コピー先が「s3://」「/」のどちらでも始まらない場合（EFS相対パス）"	""	"相対パスの指定が異常になること"	"S3に test/sample.csv が存在する。"	"s3://test-bucket/test/sample.csv efs_test/out/new.csv"	"戻り値は1で返却される
+コピー先にファイルが作成されない
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：パスにはS3 URIまたは絶対パスを指定してください。"
+""	""	"test55"	"コピー元が大文字「S3://」で始まる場合"	""	"大文字のS3 URIが異常になること"	""	"S3://test-bucket/test/sample.csv /efs_test/out/new.csv"	"戻り値は1で返却される
+コピー先にファイルが作成されない
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：パスにはS3 URIまたは絶対パスを指定してください。"
+""	""	"test7"	"コピー元に「*」を指定した場合"	""	"ワイルドカード「*」指定が異常になること"	"S3に test/ 配下のcsvファイルが存在する。"	"s3://test-bucket/test/sample*.csv /efs_test/out/new.csv"	"戻り値は1で返却される
+コピー先にファイルが作成されない
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：ワイルドカードは指定できません。"
+""	""	"test8"	"コピー元に「?」を指定した場合"	""	"ワイルドカード「?」指定が異常になること"	"S3に test/sample.csv が存在する。"	"s3://test-bucket/test/sample?.csv /efs_test/out/new.csv"	"戻り値は1で返却される
+コピー先にファイルが作成されない
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：ワイルドカードは指定できません。"
+""	""	"test9"	"コピー先に「?」を指定した場合"	""	"ワイルドカード「?」指定が異常になること"	"S3に test/sample.csv が存在する。"	"s3://test-bucket/test/sample.csv /efs_test/out/new?.csv"	"戻り値は1で返却される
+コピー先にファイルが作成されない
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：ワイルドカードは指定できません。"
+""	""	"test10"	"コピー先に「*」を指定した場合"	""	"ワイルドカード「*」指定が異常になること"	"S3に test/sample.csv が存在する。"	"s3://test-bucket/test/sample.csv /efs_test/out/new*.csv"	"戻り値は1で返却される
+コピー先にファイルが作成されない
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：ワイルドカードは指定できません。"
+""	""	"test12"	"コピー元、コピー先がともにS3の場合"	""	"S3からS3のコピーができないこと"	"S3に test/sample.csv が存在する。"	"s3://test-bucket/test/sample.csv s3://test-bucket/test/copy.csv"	"戻り値は1で返却される
 S3にオブジェクトが作成されない
-ログに[e.p.9013]が出力される
-エラー内容：パスにはEFS URIまたは絶対パスを指定してください"								
-		test7	コピー元に「*」を指定した場合		ワイルドカード「*」指定が異常になること	S3に test/ 配下のcsvファイルが存在する。	s3://test-bucket/test/sample*.csv efs_test/out/new.csv	"戻り値は1で返却される
-S3にオブジェクトが作成されない
-ログに[e.p.9013]が出力される
-エラー内容：ワイルドカードは指定できません。"								
-		test8	コピー元に「?」を指定した場合		ワイルドカード（?）指定が異常になること	S3に test/sample.csv が存在する。	s3://test-bucket/test/sample?.csv /efs_test/out/new.csv	"戻り値は1で返却される
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：コピー元またはコピー先の一方だけにS3 URIを指定してください。"
+""	""	"test13"	"コピー元、コピー先がともにEFSの場合"	""	"EFSからEFSのコピーができないこと"	"/efs_test/out/src.csv が存在する。"	"/efs_test/out/src.csv /efs_test/out/copy.csv"	"戻り値は1で返却される
 コピー先にファイルが作成されない
-ログに[e.p.9013]がlevel:ERROR、errorCode:1で出力される
-エラー内容：ワイルドカードは指定できません。"								
-		test9	コピー先に「?」を指定した場合		ワイルドカード（?）指定が異常になること	S3に test/sample.csv が存在する。	s3://test-bucket/test/sample.csv /efs_test/out/new？.csv	"戻り値は1で返却される
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：コピー元またはコピー先の一方だけにS3 URIを指定してください。"
+""	""	"test14"	"コピー元（S3）にバケット名がない場合"	""	"バケット名なしの指定が異常になること"	""	"s3:///test/sample.csv /efs_test/out/new.csv"	"戻り値は1で返却される
 コピー先にファイルが作成されない
-ログに[e.p.9013]がlevel:ERROR、errorCode:1で出力される
-エラー内容：ワイルドカードは指定できません。"								
-		test10	EFSに「*」を指定した場合		ワイルドカード「*」指定が異常になること	S3に test/sample.csv が存在する。	s3://test-bucket/test/sample.csv /efs_test/out/new*.csv	"""戻り値は1で返却される
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：コピー元S3 URIが不正です。"
+""	""	"test56"	"コピー元（S3）のキーに「..」が含まれる場合"	""	"S3キーのディレクトリトラバーサルが異常になること"	""	"s3://test-bucket/test/../sample.csv /efs_test/out/new.csv"	"戻り値は1で返却される
 コピー先にファイルが作成されない
-ログに[e.p.9013]がl出力される
-エラー内容：ワイルドカードは指定できません。"								
-		test11	上書きオプションがtrue/false以外の場合		上書きオプションが空文字の場合の動作が確認できること	S3に test/sample.csv が存在する。	s3://test-bucket/test/sample.csv /efs_test/out/new.csv (空文字)	"戻り値は1で返却される
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：コピー元S3 URIが不正です。"
+""	""	"test15"	"コピー元（S3）のバケットが存在しない場合"	""	"バケットが存在しない指定が異常になること"	"バケット not-exists-bucket が存在しない。"	"s3://not-exists-bucket/test/sample.csv /efs_test/out/new.csv"	"戻り値は1で返却される
 コピー先にファイルが作成されない
-ログに[e.p.9013]が出力される
-エラー内容：上書きオプションにはtrueまたはfalseを指定してください"								
-		test12	コピー元、コピー先がともにS3の場合		S3からS3のコピーができないこと	S3に test/sample.csv が存在する。	s3://test-bucket/test/sample.csv s3://test-bucket/test/copy.csv	"戻り値は1で返却される
-S3にオブジェクトが作成されない
-ログに[e.p.9013]がlevel:ERROR、errorCode:1で出力される
-エラー内容：コピー元またはコピー先の一方だけにS3 URIを指定してください。"								
-		test13	コピー元、コピー先がともにEFSの場合		EFSからEFSのコピーができないこと	/efs_test/out/src.csv が存在する	/efs_test/out/src.csv /efs_test/out/copy.csv	"戻り値は1で返却される
-コピー先にファイルが作成されない
-ログに[e.p.9013]が出力される
-エラー内容：コピー元またはコピー先の一方だけにS3 URIを指定してください"								
-		test14	コピー元（S3）にバケット名がない場合		バケット名なしの指定が異常になること		s3://sample.csv /efs_test/out/new.csv	"戻り値は1で返却される
-コピー先にファイルが作成されない
-ログに[e.p.9013]がlevel:ERROR、errorCode:1で出力される
-エラー内容：コピー元S3 URIが不正です。"								
-		test15	コピー元（S3）がバケット名存在しない場合		バケット名が存在しない指定が異常になること	S3に バケット名"not-exists-bucket" が存在しない。	s3://test-bucket/test/not-exist-test/sample.csv efs_test/out/new.csv	"戻り値は1で返却される
-コピー先にファイルが作成されない
-ログに[e.p.9013]がlevel:ERROR、errorCode:1で出力される
-エラー内容：コピー元オブジェクトが存在しません。"								
-	"取り扱うデータについて、境界値を網羅的に確認する。
-
-"															
-	"繰り返し処理について、繰り返しのパターンを網羅的に確認する。
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：コピー元オブジェクトが存在しません。"
+""	"取り扱うデータについて、境界値を網羅的に確認する。
+"	""	""	""	""	""	""	""
+""	"繰り返し処理について、繰り返しのパターンを網羅的に確認する。
 
 （例）
 ・繰り返し回数のパターン（0回、1回、通常回数、最大回数、最大回数‐1回など）を確認する。
-"															
-	"ロジックについて、処理フローのパターンを網羅的に確認する。
+"	""	""	""	""	""	""	""
+""	"ロジックについて、処理フローのパターンを網羅的に確認する。
 
 （例）
 ・すべての命令を実行するよう確認する。
 ・すべての条件分岐および例外処理を最低1回は実行されるよう確認する。
-"	test16	コピー元（S3）がバケット名のみ場合		ブジェクトキーがない指定が異常になること	S3に test-bucket が存在する。	s3://test-bucket /efs_test/out/new.csv	"戻り値は1で返却される
+"	"test22"	"コピー先ディレクトリが存在しない場合"	""	"コピー先ディレクトリがない場合の動作が確認できること"	"S3に test/sample.csv が存在する。
+/efs_test/nodir が存在しない。"	"s3://test-bucket/test/sample.csv /efs_test/nodir/new.csv false"	"戻り値は1で返却される
 コピー先にファイルが作成されない
-ログに[e.p.9013]が出力される
-エラー内容：コピー元オブジェクトが存在しません。"								
-		test17	コピー先（S3）にバケット名がない場合		バケット名なしの指定が異常になること	/efs_test/out/src.csv が存在する。	/efs_test/out/src.csv s3:///test/up.csv	"""戻り値は1で返却される
-ログに[e.p.9013]がlevel:ERROR、errorCode:1で出力される
-エラー内容：コピー先S3 URIが不正です。"								
-		test18	コピー元（S3）のキー末尾が「/」の場合		ディレクトリ指定が異常になること	S3に test/ 配下のファイルが存在する	s3://test-bucket/test/ /efs_test/out/new.csv	"戻り値は1で返却される
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：コピー先ディレクトリが存在しません。"
+""	""	"test23"	"コピー先ディレクトリに書込権限がない場合"	""	"書込不可時の動作が確認できること（rootユーザーではスキップ）"	"S3に test/sample.csv が存在する。
+/efs_test/ro が書込不可（chmod 555）。"	"s3://test-bucket/test/sample.csv /efs_test/ro/new.csv false"	"戻り値は-1で返却される
 コピー先にファイルが作成されない
-ログに[e.p.9013]が出力される
-エラー内容：コピー元オブジェクトが存在しません。"								
-		test19	コピー元（EFS）の末尾が「/」の場合		ディレクトリ指定が異常になること	/efs_test/out/ が存在する。	"/efs_test/out/
- s3://test-bucket"	"戻り値は1で返却される
-コピー先にファイルが作成されない
-ログに[e.p.9013]が出力される
-エラー内容：コピー元にディレクトリは指定できません。"								
-		test20	コピー先パスに「..」が含まれる場合		ディレクトリトラバーサルが異常になること	S3に test/sample.csv が存在する	s3://test-bucket/test/sample.csv /efs_test/out/../new.csv	"戻り値は1で返却される
-コピー先にファイルが作成されない
-ログに[e.p.9013]が出力される
-エラー内容：コピー先パスに「..」は指定できません。"								
-		test21	コピー元パスに「..」が含まれる場合		ディレクトリトラバーサルが異常になること	S3に test/sample.csv が存在する	"/efs_test/out/../new.csv
-s3://test-bucket/test/sample.csv "	"戻り値は1で返却される
-コピー先にファイルが作成されない
-ログに[e.p.9013]が出力される
-エラー内容：コピー元パスに「..」は指定できません。"								
-		test22	コピー先ディレクトリが存在しない場合		コピー先ディレクトリがない場合の動作が確認できること	"S3に test/sample.csv が存在する。
-/efs_test/nodir が存在しない"	s3://test-bucket/test/sample.csv /efs_test/nodir/new.csv false	"戻り値は1で返却される
-コピー先にファイルが作成されない
-ログに[e.p.9013]がlevel:ERROR、errorCode:1で出力される
-エラー内容：コピー先ディレクトリが存在しません"								
-		test23	コピー先ディレクトリに書込権限がない場合		書込不可時の動作が確認できること	"S3に test/sample.csv が存在する。
-/efs_test/ro が書込不可（chmod 555）"	s3://test-bucket/test/sample.csv /efs_test/ro/new.csv false	"戻り値は-1で返却される
-コピー先にファイルが作成されない
-ログに[e.p.9013]がlevel:ERROR、errorCode:-1で出力される
-エラー内容：コピー先ディレクトリに書き込めません。"								
-		test24	コピー先の既存ファイルが読み取り専用で上書きできない場合		既存ファイルが上書きできない場合の動作が確認できること	"S3に test/sample.csv が存在する。
-/efs_test/out/old.csv が存在する（chmod 444）"	s3://test-bucket/test/sample.csv /efs_test/out/old.csv true	"戻り値は-1で返却される
+ログに[e.p.9001]がlevel:ERROR、errorCode:-1で出力される
+エラー内容：コピー先ディレクトリに書き込めません。"
+""	""	"test24"	"コピー先の既存ファイルが読み取り専用で上書きできない場合"	""	"既存ファイルが上書きできない場合の動作が確認できること（rootユーザーではスキップ）"	"S3に test/sample.csv が存在する。
+/efs_test/out/old.csv が存在する（chmod 444）。"	"s3://test-bucket/test/sample.csv /efs_test/out/old.csv true"	"戻り値は-1で返却される
 /efs_test/out/old.csv の内容が変わらない
-ログに[e.p.9013]がlevel:ERROR、errorCode:-1で出力される
-エラー内容：コピー先ファイルに書き込めません。"								
-		test25	コピー元ファイルがS3に存在しない場合		S3にファイルがない場合の動作が確認できること	S3に test/none.csv が存在しない	s3://test-bucket/test/none.csv /efs_test/out/new.csv false	"戻り値は1で返却される
+ログに[e.p.9001]がlevel:ERROR、errorCode:-1で出力される
+エラー内容：コピー先ファイルに書き込めません。"
+""	""	"test25"	"コピー元ファイルがS3に存在しない場合"	""	"S3にファイルがない場合の動作が確認できること"	"S3に test/none.csv が存在しない。"	"s3://test-bucket/test/none.csv /efs_test/out/new.csv false"	"戻り値は1で返却される
 コピー先にファイルが作成されない
-ログに[e.p.9013]がlevel:ERROR、errorCode:1で出力される
-エラー内容：コピー元オブジェクトが存在しません。"								
-		test26	S3に接続できない場合		S3通信異常時の動作が確認できること	S3（Floci）が起動していない	s3://test-bucket/test/sample.csv /efs_test/out/new.csv false	"戻り値は-1で返却される
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：コピー元オブジェクトが存在しません。"
+""	""	"test28"	"S3のHeadObjectが未存在を示すエラーを返す場合"	""	"404／NoSuchKey／NotFound／NoSuchBucketのいずれでも未存在として扱われること"	"HeadObjectが404／NoSuchKey／NotFound／NoSuchBucketのいずれかを返す。"	"s3://test-bucket/test/sample.csv /efs_test/out/new.csv false"	"戻り値は1で返却される
+コピー先にファイルが作成されない
+コピー先ファイル、一時ファイルが残らない
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：コピー元オブジェクトが存在しません。"
+""	""	"test26"	"S3に接続できない場合"	""	"S3通信異常時の動作が確認できること"	"S3（Floci）が起動していない。"	"s3://test-bucket/test/sample.csv /efs_test/out/new.csv false"	"戻り値は-1で返却される
 コピー先にファイルが作成されない
 ログに[e.p.9001]がlevel:ERROR、errorCode:-1で出力される
-エラー内容：システムエラーが発生しました。"								
-		test27	ダウンロード途中で例外が発生した場合		途中で失敗してもファイルが残らないこと	"S3に test/sample.csv が存在する。
-ダウンロード処理で例外を発生させる。"	s3://test-bucket/test/sample.csv /efs_test/out/new.csv false	"戻り値は-1で返却される
+エラー内容：システムエラーが発生しました。"
+""	""	"test29"	"S3へのアクセス権限がない場合（403）"	""	"AccessDenied時の動作が確認できること"	"S3アクセスでAccessDenied（403）を発生させる。"	"s3://test-bucket/test/sample.csv /efs_test/out/new.csv false"	"戻り値は-1で返却される
+コピー先にファイルが作成されない
+ログに[e.p.9001]がlevel:ERROR、errorCode:-1で出力される
+エラー内容：システムエラーが発生しました。"
+""	""	"test61"	"S3がエラー（500）を返す場合"	""	"HeadObjectが500の場合の動作が確認できること"	"HeadObjectが500を返す。"	"s3://test-bucket/test/sample.csv /efs_test/out/new.csv false"	"戻り値は-1で返却される
+コピー先にファイルが作成されない
+ログに[e.p.9001]がlevel:ERROR、errorCode:-1で出力される
+エラー内容：システムエラーが発生しました。"
+""	""	"test27"	"ダウンロード途中で例外が発生した場合"	""	"途中で失敗してもファイルが残らないこと"	"S3に test/sample.csv が存在する。
+ダウンロード処理で例外を発生させる。"	"s3://test-bucket/test/sample.csv /efs_test/out/new.csv false"	"戻り値は-1で返却される
 コピー先ファイル、一時ファイルが残らない
 ログに[e.p.9001]がlevel:ERROR、errorCode:-1で出力される
-エラー内容：システムエラーが発生しました。"								
-		test28	S3のHeadObjectが404を返す場合		指定したオブジェクトキーが存在しないこと	"S3に test/sample.csv が存在する。
-"	s3://test-bucket/test/sample.csv /efs_test/out/new.csv false	"戻り値は-1で返却される
-コピー先ファイル、一時ファイルが残らない
+エラー内容：システムエラーが発生しました。"
+""	""	"test49"	"ダウンロード途中でClientErrorが発生した場合"	""	"ClientError時に一時ファイルが削除されること"	"S3アクセスでClientErrorを発生させる。"	"s3://test-bucket/test/download-error.csv /efs_test/out/new.csv false"	"戻り値は-1で返却される
+コピー先にファイルが作成されない
+一時ファイルが残らない
 ログに[e.p.9001]がlevel:ERROR、errorCode:-1で出力される
-エラー内容：システムエラーが発生しました。"								
-		test29	S3へのアクセス権限がない場合		AccessDenied時の動作が確認できること	S3アクセスでAccessDeniedを発生させる。	s3://test-bucket/test/sample.csv /efs_test/out/new.csv false	"戻り値は-1で返却される
+エラー内容：システムエラーが発生しました。"
+""	""	"test50"	"ダウンロードしたファイルの権限が0664になる場合"	""	"内容と権限がS3のコピー元および期待値と一致すること"	"S3に test/sample.csv が存在する。"	"s3://test-bucket/test/sample.csv /efs_test/out/permission.csv"	"戻り値は0で返却される
+/efs_test/out/permission.csv の内容がS3と一致し、権限が0664になる
+一時ファイルが残っていないこと"
+""	""	"test77"	"コピー元S3 URIの末尾が「/」なしでオブジェクトが存在しない場合"	""	"「/」なしはファイルとして扱われること"	"S3に test/dir/a.csv のみ存在し、test/dir は存在しない。"	"s3://test-bucket/test/dir /efs_test/out/"	"戻り値は1で返却される
 コピー先にファイルが作成されない
-ログ（e.p.9001）が出力される
-エラー内容：システムエラーが発生しました。"								
-		test30	コピー元（EFS）にディレクトリを指定した場合		ディレクトリ指定が異常になること	/efs_test/out がディレクトリとして存在する。	/efs_test/out s3://test-bucket/test/up.csv	"戻り値は1で返却される
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：コピー元オブジェクトが存在しません。"
+""	""	"test20"	"コピー先パスに「..」が含まれる場合"	""	"ディレクトリトラバーサルが異常になること"	"S3に test/sample.csv が存在する。"	"s3://test-bucket/test/sample.csv /efs_test/out/../new.csv"	"戻り値は1で返却される
+コピー先にファイルが作成されない
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：コピー先パスに「..」は指定できません。"
+""	""	"test16"	"コピー元（S3）がバケット名のみで、コピー先がディレクトリの場合 ※要確認"	""	"バケット直下をフォルダとして全件コピーできること"	"S3に test-bucket が存在し、a.csv が存在する。
+/efs_test/out が存在する。"	"s3://test-bucket /efs_test/out/"	"戻り値は0で返却される
+/efs_test/out/a.csv が作成され、内容がS3と一致する"
+""	""	"test57"	"コピー元（S3）がバケット名のみで、コピー先がディレクトリでない場合 ※要確認"	""	"コピー先がディレクトリでない場合の動作が確認できること"	"S3に test-bucket が存在する。
+/efs_test/out/new.csv が存在しない。"	"s3://test-bucket /efs_test/out/new.csv"	"戻り値は1で返却される
+コピー先にファイルが作成されない
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：コピー先ディレクトリが存在しません。"
+""	""	"test18"	"コピー元（S3）のキー末尾が「/」の場合（直下のファイル）"	""	"フォルダ直下のファイルをコピーできること"	"S3に test/a.csv、test/b.csv が存在する。
+/efs_test/out が存在する。"	"s3://test-bucket/test/ /efs_test/out/"	"戻り値は0で返却される
+/efs_test/out/a.csv、b.csv が作成され、内容がS3と一致する"
+""	""	"test58"	"コピー元（S3）がフォルダでサブフォルダがある場合"	""	"サブフォルダ内のファイルもコピーされ、サブフォルダが作成されること"	"S3に test/a.csv、test/sub/b.csv が存在する。"	"s3://test-bucket/test/ /efs_test/out/"	"戻り値は0で返却される
+/efs_test/out/a.csv、/efs_test/out/sub/b.csv が作成される"
+""	""	"test59"	"コピー元（S3）のフォルダにオブジェクトがない場合 ※戻り値は要確認"	""	"オブジェクトなしの場合の動作が確認できること"	"S3に test-empty/ 配下のオブジェクトが存在しない。"	"s3://test-bucket/test-empty/ /efs_test/out/"	"戻り値は1で返却される
+コピー先にファイルが作成されない
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：コピー元S3フォルダにファイルがありません。"
+""	""	"test60"	"コピー元（S3）のフォルダにマーカー（末尾「/」）のみある場合"	""	"マーカーはコピー対象外になること"	"S3に test-marker/（0バイト）のみ存在する。"	"s3://test-bucket/test-marker/ /efs_test/out/"	"戻り値は1で返却される
+コピー先にファイルが作成されない
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：コピー元S3フォルダにファイルがありません。"
+""	""	"test62"	"類似prefixがある場合"	""	"dir/ と dir2/ を取り違えないこと"	"S3に test/a.csv、test2/x.csv が存在する。"	"s3://test-bucket/test/ /efs_test/out/"	"戻り値は0で返却される
+a.csv のみ作成され、x.csv は作成されない"
+""	""	"test63"	"オブジェクト一覧が複数ページの場合"	""	"全ページのファイルがコピーされること"	"一覧取得が2ページに分かれる（またはオブジェクトが1,001件以上）。"	"s3://test-bucket/test/ /efs_test/out/"	"戻り値は0で返却される
+全ファイルがコピーされる"
+""	""	"test64"	"フォルダ指定でバケットが存在しない場合"	""	"一覧取得でNoSuchBucket等のとき処理エラーになること"	"バケット no-bucket が存在しない。"	"s3://no-bucket/test/ /efs_test/out/"	"戻り値は1で返却される
+コピー先にファイルが作成されない
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：コピー元S3フォルダが存在しません。"
+""	""	"test65"	"フォルダ指定でS3のアクセス権限がない場合"	""	"一覧取得で403のとき-1になること"	"一覧取得でAccessDenied（403）を発生させる。"	"s3://test-bucket/test/ /efs_test/out/"	"戻り値は-1で返却される
+コピー先にファイルが作成されない
+ログに[e.p.9001]がlevel:ERROR、errorCode:-1で出力される
+エラー内容：システムエラーが発生しました。"
+""	""	"test66"	"フォルダ指定でコピー先がディレクトリでない／存在しない場合"	""	"コピー先ディレクトリがない場合の動作が確認できること"	"/efs_test/nodir が存在しない。"	"s3://test-bucket/test/ /efs_test/nodir"	"戻り値は1で返却される
+コピー先にファイルが作成されない
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：コピー先ディレクトリが存在しません。"
+""	""	"test67"	"フォルダ指定でコピー先ディレクトリに書込権限がない場合"	""	"書込不可時の動作が確認できること（rootユーザーではスキップ）"	"/efs_test/ro が書込不可（chmod 555）。"	"s3://test-bucket/test/ /efs_test/ro/"	"戻り値は-1で返却される
+コピー先にファイルが作成されない
+ログに[e.p.9001]がlevel:ERROR、errorCode:-1で出力される
+エラー内容：コピー先ディレクトリに書き込めません。"
+""	""	"test68"	"フォルダ指定でサブフォルダに書込権限がない場合"	""	"サブフォルダへ書き込めない場合の動作が確認できること（rootユーザーではスキップ）"	"/efs_test/out/sub が存在し書込不可（chmod 555）。
+S3に test/sub/b.csv が存在する。"	"s3://test-bucket/test/ /efs_test/out/"	"戻り値は-1で返却される
+ログに[e.p.9001]がlevel:ERROR、errorCode:-1で出力される
+エラー内容：コピー先ディレクトリに書き込めません。"
+""	""	"test69"	"フォルダ指定で上書きfalse、コピー先に1件でも同名ファイルがある場合"	""	"1件もコピーされないこと"	"S3に test/a.csv、test/b.csv が存在する。
+/efs_test/out/b.csv が存在する。"	"s3://test-bucket/test/ /efs_test/out/ false"	"戻り値は1で返却される
+/efs_test/out/a.csv が作成されない
+/efs_test/out/b.csv の内容が変わらない
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：コピー先ファイルが存在し、上書きが許可されていません。"
+""	""	"test70"	"フォルダ指定で上書きtrue、コピー先に同名ファイルがある場合"	""	"上書きされ、権限が0664になること"	"S3に test/a.csv が存在する。
+/efs_test/out/a.csv が存在する。"	"s3://test-bucket/test/ /efs_test/out/ true"	"戻り値は0で返却される
+/efs_test/out/a.csv がS3の内容に上書きされ、権限が0664になる"
+""	""	"test71"	"フォルダ指定でコピー先に同名のディレクトリがある場合"	""	"ファイル以外が存在する場合の動作が確認できること"	"S3に test/a.csv が存在する。
+/efs_test/out/a.csv がディレクトリとして存在する。"	"s3://test-bucket/test/ /efs_test/out/ true"	"戻り値は1で返却される
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：コピー先にファイル以外が存在します。"
+""	""	"test72"	"フォルダ指定でコピー先の親パスがファイルの場合"	""	"ディレクトリ以外が存在する場合の動作が確認できること"	"S3に test/sub/b.csv が存在する。
+/efs_test/out/sub がファイルとして存在する。"	"s3://test-bucket/test/ /efs_test/out/ true"	"戻り値は1で返却される
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：コピー先にディレクトリ以外が存在します。"
+""	""	"test73"	"フォルダ指定でS3キーが不正な場合"	""	"相対パスが絶対パスになるキーが異常になること"	"S3に test//x.csv が存在する。"	"s3://test-bucket/test/ /efs_test/out/"	"戻り値は1で返却される
+コピー先にファイルが作成されない
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：コピー元S3キーが不正です。"
+""	""	"test74"	"フォルダ指定で一部のダウンロードが失敗する場合"	""	"他のファイルはコピーされ、失敗が-1で報告されること"	"S3に test/a.csv、test/b.csv が存在し、b.csv のダウンロードで例外を発生させる。"	"s3://test-bucket/test/ /efs_test/out/"	"戻り値は-1で返却される
+/efs_test/out/a.csv が作成される
+/efs_test/out/b.csv が作成されない
+ログに[e.p.9001]がlevel:ERROR、errorCode:-1で出力される
+エラー内容：S3からのダウンロードに失敗しました。（件数と失敗キーを含む）"
+""	""	"test75"	"フォルダ指定ですべてのダウンロードが失敗する場合"	""	"全件失敗時に-1になること"	"すべてのダウンロードで例外を発生させる。"	"s3://test-bucket/test/ /efs_test/out/"	"戻り値は-1で返却される
+コピー先にファイルが作成されない
+ログに[e.p.9001]がlevel:ERROR、errorCode:-1で出力される
+エラー内容：S3からのダウンロードに失敗しました。（件数と失敗キーを含む）"
+""	""	"test76"	"フォルダ指定でダウンロード失敗後の一時ファイル"	""	"一時ファイル（.part）が残らないこと"	"ダウンロードで例外を発生させる。"	"s3://test-bucket/test/ /efs_test/out/"	"戻り値は-1で返却される
+一時ファイル（.part）が残らない
+ログに[e.p.9001]がlevel:ERROR、errorCode:-1で出力される
+エラー内容：S3からのダウンロードに失敗しました。"
+""	""	"test78"	"フォルダ指定で上書きfalse、処理中に別プロセスが同名ファイルを作成した場合"	""	"競合時に上書きされないこと"	"os.link実行時にFileExistsErrorを発生させる。"	"s3://test-bucket/test/ /efs_test/out/ false"	"戻り値は1で返却される
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：処理中に別プロセスがコピー先ファイルを作成しました。"
+""	""	"test17"	"コピー先（S3）にバケット名がない場合"	""	"バケット名なしの指定が異常になること"	"/efs_test/out/src.csv が存在する。"	"/efs_test/out/src.csv s3:///test/up.csv"	"戻り値は1で返却される
 S3にオブジェクトが作成されない
-ログに[e.p.9013]がlevel:ERROR、errorCode:1で出力される
-エラー内容：コピー元にディレクトリは指定できません。"								
-		test31	コピー元（EFS）の親ディレクトリが存在しない場合		親ディレクトリがない場合の動作が確認できること	/efs_test/nodir が存在しない	/efs_test/nodir/src.csv s3://test-bucket/test/up.csv	"戻り値は1で返却される
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：コピー先S3 URIが不正です。"
+""	""	"test33"	"コピー先（S3）のバケットが存在しない場合"	""	"コピー先バケットがない場合の動作が確認できること"	"/efs_test/out/src.csv が存在する。
+バケット no-bucket が存在しない。"	"/efs_test/out/src.csv s3://no-bucket/test/up.csv"	"戻り値は1で返却される
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：コピー先バケットが存在しません。"
+""	""	"test31"	"コピー元（EFS）の親ディレクトリが存在しない場合"	""	"親ディレクトリがない場合の動作が確認できること"	"/efs_test/nodir が存在しない。"	"/efs_test/nodir/src.csv s3://test-bucket/test/up.csv"	"戻り値は1で返却される
 S3にオブジェクトが作成されない
-ログに[e.p.9013]がlevel:ERROR、errorCode:1で出力される
-エラー内容：コピー元ファイルが存在しません。"								
-		test32	コピー先（S3）がバケット名と「/」のみの場合		EFSのファイル名がオブジェクトキーになること	"efs_test/out/src.csv が存在する。
-S3に test-bucket が存在する。"	/efs_test/out/src.csv s3://test-bucket/	"戻り値は0で返却される
-S3の test-bucket/src.csv が作成され、内容がEFSと一致する"								
-		test33	コピー先（S3）のバケットが存在しない場合		コピー先バケットがない場合の動作が確認できること	"/efs_test/out/src.csv が存在する。
-バケット no-bucket が存在しない。"	"
-バケット no-bucket が存在しない。""	/efs_test/out/src.csv s3://no-bucket/test/up.csv"	"戻り値は1で返却される
-ログに[e.p.9013]がlevel:ERROR、errorCode:1で出力される
-エラー内容：コピー先バケットが存在しません。"								
-		test34	EFSの親ディレクトリは存在するが、コピー元ファイルが存在しない場合		コピー元ファイルが存在しな場合の動作が確認できること	"/efs_test/out/ が存在する。
-Missfing-flie.csvが存在しない"	/efs_test/out/missing-file.csv s3://test-bucket/test	"戻り値は1で返却される
-ログに[e.p.9013]がlevel:ERROR、errorCode:1で出力される
-エラー内容：コピー元ファイルが存在しません。"								
-		test35	EFSの親ディレクトリは存在しない場合		EFSの親ディレクトリは存在しない場合の動作が確認できること	"/efs_test/out/nodir が存在しない。
-"	/efs_test/out/nodirｓｒｃ.csv s3://test-bucket/test	"戻り値は1で返却される
-ログに[e.p.9013]がlevel:ERROR、errorCode:1で出力される
-エラー内容：コピー元ファイルが存在しません。"								
-		test44	ピー先S3のHeadObjectが未存在を示すエラーを返す場合													
-		test45	コピー先S3へのアップロード中に例外が発生した場合		アップロード途中で例外が発生			"戻り値は-1で返却される
-コピー先にファイルが作成されない
-ログ（e.p.9001）が出力される
-エラー内容：システムエラーが発生しました。"								
-		test48	S3へのアクセス権限がない場合		AccessDenied時の動作が確認できること	S3アクセスでAccessDeniedを発生させる。	/efs_test/out/new.cs　s3://test-bucket/test/sample.csv v false	"戻り値は-1で返却される
-コピー先にファイルが作成されない
-ログ（e.p.9001）が出力される
-エラー内容：システムエラーが発生しました。"								
-		test49	ダウンロード途中で例外が発生した場合に一時ファイルが削除される		ダウンロード途中で例外が発生	S3アクセスでClientErrorを発生させる。	/efs_test/out/new.cs　s3://test-bucket/test/download-error.csv false	"戻り値は-1で返却される
-コピー先にファイルが作成されない
-ログ（e.p.9001）が出力される
-エラー内容：システムエラーが発生しました。"								
-		test50	S3からダウンロードしたファイルの権限が0664になる		内容と権限がS3のコピー元および期待値と一致すること	一時ファイルへダウンロードし、完了後にコピー先へ反映する。	/efs_test/out/permission.csv	"戻り値は0で返却される
-一時ファイルが残っていないこと"								
-	"取り扱うデータについて、特殊な数値のパターンを網羅的に確認する。
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：コピー元ファイルが存在しません。"
+""	""	"test34"	"EFSの親ディレクトリは存在するが、コピー元ファイルが存在しない場合"	""	"コピー元ファイルが存在しない場合の動作が確認できること"	"/efs_test/out/ が存在する。
+/efs_test/out/missing-file.csv が存在しない。"	"/efs_test/out/missing-file.csv s3://test-bucket/test/up.csv"	"戻り値は1で返却される
+S3にオブジェクトが作成されない
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：コピー元ファイルが存在しません。"
+""	""	"test35"	"EFSの親ディレクトリが存在しない場合"	""	"親ディレクトリがない場合の動作が確認できること"	"/efs_test/out/nodir が存在しない。"	"/efs_test/out/nodir/src.csv s3://test-bucket/test/up.csv"	"戻り値は1で返却される
+S3にオブジェクトが作成されない
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：コピー元ファイルが存在しません。"
+""	""	"test32"	"コピー先（S3）がバケット名と「/」のみの場合"	""	"EFSのファイル名がオブジェクトキーになること"	"/efs_test/out/src.csv が存在する。
+S3に test-bucket が存在する。"	"/efs_test/out/src.csv s3://test-bucket/"	"戻り値は0で返却される
+S3の test-bucket/src.csv が作成され、内容がEFSと一致する"
+""	""	"test91"	"コピー先（S3）がバケット名のみ（「/」なし）の場合"	""	"EFSのファイル名がオブジェクトキーになること"	"/efs_test/out/src.csv が存在する。"	"/efs_test/out/src.csv s3://test-bucket"	"戻り値は0で返却される
+S3の test-bucket/src.csv が作成され、内容がEFSと一致する"
+""	""	"test44"	"コピー先S3のHeadObjectが未存在を示すエラーを返す場合"	""	"未存在として扱われ、アップロードされること"	"HeadObjectが404／NoSuchKey／NotFoundのいずれかを返す。"	"/efs_test/out/src.csv s3://test-bucket/test/new.csv false"	"戻り値は0で返却される
+S3の test/new.csv が作成され、内容がEFSと一致する"
+""	""	"test48"	"コピー先S3のHeadObjectが403を返す場合"	""	"存在確認で例外が発生した場合の動作が確認できること"	"HeadObjectが403を返す。"	"/efs_test/out/src.csv s3://test-bucket/test/sample.csv false"	"戻り値は-1で返却される
+アップロードされない
+ログに[e.p.9001]がlevel:ERROR、errorCode:-1で出力される
+エラー内容：システムエラーが発生しました。"
+""	""	"test45"	"コピー先S3へのアップロード中に例外が発生した場合"	""	"アップロード途中で例外が発生した場合の動作が確認できること"	"/efs_test/out/src.csv が存在する。
+アップロード処理で例外を発生させる。"	"/efs_test/out/src.csv s3://test-bucket/test/up.csv"	"戻り値は-1で返却される
+S3にオブジェクトが作成されない
+ログに[e.p.9001]がlevel:ERROR、errorCode:-1で出力される
+エラー内容：システムエラーが発生しました。"
+""	""	"test19"	"コピー元（EFS）がディレクトリの場合（直下のファイル）"	""	"フォルダ直下のファイルをアップロードできること"	"/efs_test/out/ に a.csv、b.csv が存在する。"	"/efs_test/out/ s3://test-bucket/test/"	"戻り値は0で返却される
+S3に test/a.csv、test/b.csv が作成され、内容がEFSと一致する"
+""	""	"test79"	"コピー元（EFS）のフォルダにサブフォルダがある場合"	""	"サブフォルダ内のファイルもアップロードされ、キーに相対パスが入ること"	"/efs_test/out/a.csv、/efs_test/out/sub/b.csv が存在する。"	"/efs_test/out s3://test-bucket/test/"	"戻り値は0で返却される
+S3に test/a.csv、test/sub/b.csv が作成される"
+""	""	"test80"	"コピー先（S3）がバケットのみで、コピー元がフォルダの場合"	""	"ルート直下にアップロードされること"	"/efs_test/out/ に a.csv が存在する。"	"/efs_test/out/ s3://test-bucket"	"戻り値は0で返却される
+S3に a.csv が作成される"
+""	""	"test81"	"コピー元（EFS）のフォルダにファイルがない場合"	""	"ファイルなし（サブフォルダのみ含む）の動作が確認できること"	"/efs_test/empty/ にファイルが存在しない（空のサブフォルダのみ）。"	"/efs_test/empty/ s3://test-bucket/test/"	"戻り値は1で返却される
+S3にオブジェクトが作成されない
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：コピー元フォルダにファイルがありません。"
+""	""	"test30"	"コピー元（EFS）がディレクトリで、コピー先prefixが「/」で終わらない場合 ※要確認"	""	"prefixが「/」で終わらない指定が異常になること"	"/efs_test/out がディレクトリとして存在する。"	"/efs_test/out s3://test-bucket/test/up.csv"	"戻り値は1で返却される
+S3にオブジェクトが作成されない
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：コピー先S3 URIが不正です。"
+""	""	"test82"	"フォルダ指定で上書きfalse、コピー先に同名キーがある場合"	""	"1件もアップロードされないこと"	"/efs_test/out/ に a.csv、b.csv が存在する。
+S3に test/b.csv が存在する。"	"/efs_test/out/ s3://test-bucket/test/ false"	"戻り値は1で返却される
+S3に test/a.csv が作成されない
+S3の test/b.csv の内容が変わらない
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：コピー先オブジェクトが存在し、上書きが許可されていません。"
+""	""	"test83"	"フォルダ指定で上書きfalse、コピー先に同名キーがない場合"	""	"新規ならアップロードできること"	"/efs_test/out/ に a.csv が存在する。
+S3に test/ 配下のオブジェクトが存在しない。"	"/efs_test/out/ s3://test-bucket/test/ false"	"戻り値は0で返却される
+S3に test/a.csv が作成される"
+""	""	"test84"	"フォルダ指定で上書きfalse、重複確認の一覧取得でバケットが存在しない場合"	""	"NoSuchBucketは処理エラーになること"	"バケット no-bucket が存在しない。"	"/efs_test/out/ s3://no-bucket/test/ false"	"戻り値は1で返却される
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：コピー先バケットが存在しません。"
+""	""	"test85"	"フォルダ指定で上書きfalse、重複確認の一覧取得でアクセス権限がない場合"	""	"403は-1になること"	"一覧取得でAccessDenied（403）を発生させる。"	"/efs_test/out/ s3://test-bucket/test/ false"	"戻り値は-1で返却される
+S3にオブジェクトが作成されない
+ログに[e.p.9001]がlevel:ERROR、errorCode:-1で出力される
+エラー内容：システムエラーが発生しました。"
+""	""	"test86"	"フォルダ指定で上書きfalse、重複確認の一覧が複数ページの場合"	""	"2ページ目の重複も検出されること"	"一覧が2ページに分かれ、2ページ目に同名キーがある。"	"/efs_test/out/ s3://test-bucket/test/ false"	"戻り値は1で返却される
+S3にオブジェクトが作成されない
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：コピー先オブジェクトが存在し、上書きが許可されていません。"
+""	""	"test87"	"フォルダ指定でアップロード時にバケットが存在しない場合"	""	"NoSuchBucketは処理エラーになること"	"アップロードでNoSuchBucketを発生させる。"	"/efs_test/out/ s3://test-bucket/test/"	"戻り値は1で返却される
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：コピー先バケットが存在しません。"
+""	""	"test88"	"フォルダ指定で一部のアップロードが失敗する場合"	""	"他のファイルはアップロードされ、失敗が-1で報告されること"	"/efs_test/out/ に a.csv、b.csv が存在し、b.csv のアップロードで例外を発生させる。"	"/efs_test/out/ s3://test-bucket/test/"	"戻り値は-1で返却される
+S3に test/a.csv が作成される
+S3に test/b.csv が作成されない
+ログに[e.p.9001]がlevel:ERROR、errorCode:-1で出力される
+エラー内容：S3へのアップロードに失敗しました。（件数と失敗キーを含む）"
+""	""	"test89"	"フォルダ指定ですべてのアップロードが失敗する場合"	""	"全件失敗時に-1になること"	"すべてのアップロードで例外を発生させる。"	"/efs_test/out/ s3://test-bucket/test/"	"戻り値は-1で返却される
+S3にオブジェクトが作成されない
+ログに[e.p.9001]がlevel:ERROR、errorCode:-1で出力される
+エラー内容：S3へのアップロードに失敗しました。（件数と失敗キーを含む）"
+""	""	"test21"	"コピー元パス（EFS）に「..」が含まれる場合"	""	"ディレクトリトラバーサルが異常になること"	"S3に test/sample.csv が存在する。"	"/efs_test/out/../new.csv s3://test-bucket/test/sample.csv"	"戻り値は1で返却される
+S3にオブジェクトが作成されない
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：コピー元パスに「..」は指定できません。"
+""	""	"test90"	"S3クライアントのclose"	""	"処理成功時・失敗時ともにcloseされること（S3⇒EFS、EFS⇒S3）"	"S3クライアントをモックする。"	"正常系・異常系の各入力"	"closeが1回呼ばれる"
+""	""	"test92"	"S3_ENDPOINT_URLが設定されている場合"	""	"指定先に接続するクライアントが作成されること"	"環境変数 S3_ENDPOINT_URL を設定する。"	"create_s3_client()"	"client.meta.endpoint_url が設定値と一致する"
+""	""	"test93"	"S3_ENDPOINT_URLが未設定の場合"	""	"標準のAWS接続先が使われること"	"環境変数 S3_ENDPOINT_URL を未設定にする。"	"create_s3_client()"	"endpoint_url が指定されず、標準のAWS接続先になる"
+""	""	"test94"	"S3クライアントのリージョン・リトライ設定"	""	"リージョンがap-northeast-1で、リトライ設定が反映されること"	""	"create_s3_client()"	"region_name が ap-northeast-1 になる
+リトライ設定（standard）が反映される"
+""	""	"test95"	"予期しない例外が発生した場合"	""	"e.p.9001が出力され、-1になること"	"処理中に想定外の例外を発生させる。"	"正常系の入力"	"戻り値は-1で返却される
+ログに[e.p.9001]がlevel:ERROR、errorCode:-1で出力される
+エラー内容：システムエラーが発生しました。"
+""	"取り扱うデータについて、特殊な数値のパターンを網羅的に確認する。
 
 （例）
 ・ゼロやマイナス、言語仕様上の上限・下限、誤差（桁落ちなど）、概算（四捨五入など）の場合について確認する。
-"															
-	"取り扱うデータについて、特殊な日付のパターンを網羅的に確認する。
+"	""	""	""	""	""	""	""
+""	"取り扱うデータについて、特殊な日付のパターンを網羅的に確認する。
 
 （例）
 ・うるう年や存在しない日付、祝祭日、元号の切り替わり、業務上の特殊日などの場合について確認する。
-"															
-	"取り扱うデータについて、特殊な時刻のパターンを網羅的に確認する。
+"	""	""	""	""	""	""	""
+""	"取り扱うデータについて、特殊な時刻のパターンを網羅的に確認する。
 
 （例）
 ・日付が変わる前後や特殊な時刻（25時など）、存在しない時刻などの場合について確認する。
-"															
-	"取り扱うデータについて、特殊な文字列のパターンを網羅的に確認する。
+"	""	""	""	""	""	""	""
+""	"取り扱うデータについて、特殊な文字列のパターンを網羅的に確認する。
 
 （例）
 ・NULL、空文字、スペース、エスケープシーケンス（\t、\nなど）、機種依存文字(丸数字など)といった場合について確認する。
-"															
-	"複数の入力要素のそれぞれで確認が必要なデータについて、組合せのパターンを網羅的に確認する。
+"	""	""	""	""	""	""	""
+""	"複数の入力要素のそれぞれで確認が必要なデータについて、組合せのパターンを網羅的に確認する。
 
 （例）
 ・複数の入力要素のそれぞれで確認が必要なすべてのデータの組合せを網羅する。
 ・すべての2つの入力要素の組合せにおいて、確認が必要なすべてのデータの組合せを網羅する。
 ・1つの入力要素で確認が必要なすべてのデータと、残りの入力要素の最も標準的なデータとの組合せを網羅する。
 ・すべての入力要素で確認が必要なデータが少なくとも一度は確認されるように組み合わせる。
-"	test36	コピー元にS3ファイル、コピー先にEFSファイルを指定、コピー先が新規の場合		新規のファイルにコピーできること	"S3に test/sample.csv が存在する。
-/efs_test/out が空。"	s3://test-bucket/test/sample.csv efs_test/out/	"戻り値は0で返却される
-/efs_test/out/new.csv が作成され、内容がS3と一致する"								
-		test37	コピー元にS3ファイル、コピー先にEFSファイルを指定、上書きオプション省略、コピー先に同名ファイルがある場合		省略時（true）に上書きされること	"S3に test/sample.csv が存在する。
-/efs_test/out/old.csv が存在する。"	s3://test-bucket/test/sample.csv /efs_test/out/old.csv 	"""戻り値は0で返却される
-/efs_test/out/old.csv がS3の内容に上書きされる"								
-		test38	コピー元にS3ファイル、コピー先にEFSファイルを指定、上書きオプションtrue、コピー先に同名ファイルがある場合		trueで上書きされること	"""S3に test/sample.csv が存在する。
-efs_test/out/old.csv が存在する。"	s3://test-bucket/test/sample.csv efs_test/out/old.csv true	戻り値は0で返却されるefs_test/out/old.csv がS3の内容に上書きされる								
-		test39	コピー元にS3ファイル、コピー先にEFSファイルを指定、上書きオプションfalse、コピー先が新規の場合		falseでも新規ならコピーできること	"S3に test/sample.csv が存在する。
-efs_test/out が空。"	s3://test-bucket/test/sample.csv efs_test/out false	"戻り値は0で返却される
-efs_test/out/sample が作成され、内容がS3と一致する"								
-		test40	コピー元にS3ファイル、コピー先にEFSファイルを指定、上書きオプションfalse、コピー先に同名ファイルがある場合		falseで上書きされないこと	"S3に test/sample.csv が存在する。
-efs_test/out/old.csv が存在する"	s3://test-bucket/test/sample.csv efs_test/out/old.csv false	"戻り値は1で返却される
+"	"test36"	"コピー元にS3ファイル、コピー先にEFSディレクトリを指定、上書きオプション省略、コピー先が新規の場合"	""	"新規のファイルにコピーできること"	"S3に test/sample.csv が存在する。
+/efs_test/out が空。"	"s3://test-bucket/test/sample.csv /efs_test/out/"	"戻り値は0で返却される
+/efs_test/out/sample.csv が作成され、内容がS3と一致する"
+""	""	"test37"	"コピー元にS3ファイル、コピー先にEFSファイルを指定、上書きオプション省略、コピー先に同名ファイルがある場合"	""	"省略時（true）に上書きされること"	"S3に test/sample.csv が存在する。
+/efs_test/out/old.csv が存在する。"	"s3://test-bucket/test/sample.csv /efs_test/out/old.csv"	"戻り値は0で返却される
+/efs_test/out/old.csv がS3の内容に上書きされる"
+""	""	"test38"	"コピー元にS3ファイル、コピー先にEFSファイルを指定、上書きオプションtrue、コピー先に同名ファイルがある場合"	""	"trueで上書きされること"	"S3に test/sample.csv が存在する。
+/efs_test/out/old.csv が存在する。"	"s3://test-bucket/test/sample.csv /efs_test/out/old.csv true"	"戻り値は0で返却される
+/efs_test/out/old.csv がS3の内容に上書きされる"
+""	""	"test52"	"コピー元にS3ファイル、コピー先にEFSファイルを指定、上書きオプションfalse、コピー先が新規の場合"	""	"falseでも新規ならコピーできること"	"S3に test/sample.csv が存在する。
+/efs_test/out/old.csv が存在しない。"	"s3://test-bucket/test/sample.csv /efs_test/out/old.csv false"	"戻り値は0で返却される
+/efs_test/out/old.csv が作成され、内容がS3と一致する"
+""	""	"test39"	"コピー元にS3ファイル、コピー先にEFSディレクトリを指定、上書きオプションfalse、コピー先が新規の場合"	""	"falseでも新規ならコピーできること"	"S3に test/sample.csv が存在する。
+/efs_test/out が空。"	"s3://test-bucket/test/sample.csv /efs_test/out false"	"戻り値は0で返却される
+/efs_test/out/sample.csv が作成され、内容がS3と一致する"
+""	""	"test40"	"コピー元にS3ファイル、コピー先にEFSファイルを指定、上書きオプションfalse、コピー先に同名ファイルがある場合"	""	"falseで上書きされないこと"	"S3に test/sample.csv が存在する。
+/efs_test/out/old.csv が存在する。"	"s3://test-bucket/test/sample.csv /efs_test/out/old.csv false"	"戻り値は1で返却される
 /efs_test/out/old.csv の内容が変わらない
-ログに[e.p.9013]がlevel:ERROR、errorCode:1で出力される
-エラー内容：コピー先ファイルが存在し、上書きが許可されていません。"								
-		test37	コピー元にEFSファイル、コピー先にS3ファイルを指定、上書きオプション省略、コピー先に同名ファイルがある場合		省略時（true）に上書きされること	"S3に test/sample.csv が存在する。
-/efs_test/out/old.csv が存在する。"	s3://test-bucket/test/sample.csv /efs_test/out/old.csv 	"""戻り値は0で返却される
-/efs_test/out/old.csv がS3の内容に上書きされる"								
-		test41	コピー元にEFSファイル、コピー先にS3ファイルを指定、上書きオプションtrue、コピー先ファイルが新規の場合		S3が上書きされること	"efs_test/out/src.csv が存在する。（内容：EFS）
-"	efs_test/out/src.csv s3://test-bucket/testv true	"戻り値は0で返却される
-efs_test/out/sample.csv がEFSの内容に上書きされる"								
-		test42	コピー元にEFSファイル、コピー先にS3ファイルを指定、上書きオプション省略、コピー先に同名ファイルがある場合		S3が上書きされること	"efs_test/out/src.csv  が存在する。
-S3に test/sample.csv が存在する。"	efs_test/out/src.csv   s3://test-bucket/test/sample.csv 	"戻り値は0で返却される
-efs_test/out/sample.csv がEFSの内容に上書きされる"								
-		test43	コピー元にEFSファイル、コピー先にS3ファイルを指定、上書きオプションfalse、コピー先に同名ファイルがある場合		falseでS3が上書きされないこと	"efs_test/out/src.csv  が存在する。
-S3に test/sample.csv が存在する。"	efs_test/out/src.csv   s3://test-bucket/test/sample.csv false	"戻り値は1で返却される
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：コピー先ファイルが存在し、上書きが許可されていません。"
+""	""	"test53"	"コピー元にS3ファイル、コピー先にEFSディレクトリを指定、上書きオプションfalse、ディレクトリに同名ファイルがある場合"	""	"falseで既存ファイルが上書きされないこと"	"S3に test/sample.csv が存在する。
+/efs_test/out/sample.csv が存在する。"	"s3://test-bucket/test/sample.csv /efs_test/out/ false"	"戻り値は1で返却される
+/efs_test/out/sample.csv の内容が変わらない
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：コピー先ファイルが存在し、上書きが許可されていません。"
+""	""	"test99"	"コピー元にEFSファイル、コピー先にS3ファイルを指定、上書きオプション省略、コピー先が新規の場合"	""	"省略時（true）に新規作成されること"	"/efs_test/out/src.csv が存在する。
+S3に test/new.csv が存在しない。"	"/efs_test/out/src.csv s3://test-bucket/test/new.csv"	"戻り値は0で返却される
+S3に test/new.csv が作成され、内容がEFSと一致する"
+""	""	"test41"	"コピー元にEFSファイル、コピー先にS3ファイルを指定、上書きオプションtrue、コピー先が新規の場合"	""	"trueでも新規作成できること"	"/efs_test/out/src.csv が存在する。
+S3に test/new.csv が存在しない。"	"/efs_test/out/src.csv s3://test-bucket/test/new.csv true"	"戻り値は0で返却される
+S3に test/new.csv が作成され、内容がEFSと一致する"
+""	""	"test42"	"コピー元にEFSファイル、コピー先にS3ファイルを指定、上書きオプション省略、コピー先に同名ファイルがある場合"	""	"省略時（true）にS3が上書きされること"	"/efs_test/out/src.csv が存在する。
+S3に test/sample.csv が存在する。"	"/efs_test/out/src.csv s3://test-bucket/test/sample.csv"	"戻り値は0で返却される
+s3://test-bucket/test/sample.csv がEFSの内容に上書きされる"
+""	""	"test98"	"コピー元にEFSファイル、コピー先にS3ファイルを指定、上書きオプションfalse、コピー先が新規の場合"	""	"falseでも新規ならアップロードできること"	"/efs_test/out/src.csv が存在する。
+S3に test/new.csv が存在しない。"	"/efs_test/out/src.csv s3://test-bucket/test/new.csv false"	"戻り値は0で返却される
+S3に test/new.csv が作成され、内容がEFSと一致する"
+""	""	"test43"	"コピー元にEFSファイル、コピー先にS3ファイルを指定、上書きオプションfalse、コピー先に同名ファイルがある場合"	""	"falseでS3が上書きされないこと"	"/efs_test/out/src.csv が存在する。
+S3に test/sample.csv が存在する。"	"/efs_test/out/src.csv s3://test-bucket/test/sample.csv false"	"戻り値は1で返却される
 s3://test-bucket/test/sample.csv の内容が変わらない
-ログに[e.p.9013]がlevel:ERROR、errorCode:1で出力される
-エラー内容： コピー先オブジェクトが存在し、上書きが許可されていません"								
-		test52	S3からEFSへファイルパスを指定し、上書きオプションfalseで新規コピーする		上書きオプションfalseに上書きされること	efs_test/out/old.csv  が存在しない。	s3://test-bucket/test/sample.csv /efs_test/out/old.csv　false	"戻り値は0で返却される
-efs_test/out/sample.csv がEFSの内容に上書きされる"								
-		test53	S3からEFSへディレクトリを指定し、上書きオプションfalseで既存ファイルを上書きしない		S3からEFSへディレクトリを指定し、上書きオプションfalseで既存ファイルを上書きしない	efs_test/out/sample.csv  が存在する。	s3://test-bucket/test/sample.csv /efs_test/out/　false									
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：コピー先オブジェクトが存在し、上書きが許可されていません。"
+""	""	"test100"	"S3フォルダ（直下のみ）からEFSへ、上書きオプションfalse、同名ファイルがない場合"	""	"新規ならフォルダをコピーできること"	"S3に test/a.csv、test/b.csv が存在する。
+/efs_test/out が空。"	"s3://test-bucket/test/ /efs_test/out/ false"	"戻り値は0で返却される
+a.csv、b.csv が作成され、内容がS3と一致する"
+""	""	"test101"	"S3フォルダ（サブフォルダあり）からEFSへ、上書きオプションtrue、同名ファイルがある場合"	""	"上書きされ、サブフォルダ内も反映されること"	"S3に test/a.csv、test/sub/b.csv が存在する。
+/efs_test/out/sub/b.csv が存在する。"	"s3://test-bucket/test/ /efs_test/out/ true"	"戻り値は0で返却される
+a.csv が作成され、sub/b.csv がS3の内容に上書きされる"
+""	""	"test102"	"S3フォルダ（サブフォルダあり）からEFSへ、上書きオプション省略、同名ファイルがない場合"	""	"省略時（true）にサブフォルダ内もコピーされること"	"S3に test/a.csv、test/sub/b.csv が存在する。
+/efs_test/out が空。"	"s3://test-bucket/test/ /efs_test/out/"	"戻り値は0で返却される
+a.csv、sub/b.csv が作成される"
+""	""	"test103"	"EFSフォルダ（直下のみ）からS3へ、上書きオプション省略、同名キーがない場合"	""	"フォルダをアップロードできること"	"/efs_test/out/ に a.csv、b.csv が存在する。
+S3に test/ 配下のオブジェクトが存在しない。"	"/efs_test/out/ s3://test-bucket/test/"	"戻り値は0で返却される
+S3に test/a.csv、test/b.csv が作成される"
+""	""	"test104"	"EFSフォルダ（サブフォルダあり）からS3へ、上書きオプションtrue、同名キーがある場合"	""	"上書きされること"	"/efs_test/out/a.csv、/efs_test/out/sub/b.csv が存在する。
+S3に test/sub/b.csv が存在する。"	"/efs_test/out/ s3://test-bucket/test/ true"	"戻り値は0で返却される
+S3の test/sub/b.csv がEFSの内容に上書きされ、test/a.csv が作成される"
+""	""	"test105"	"EFSフォルダ（サブフォルダあり）からS3へ、上書きオプションfalse、同名キーがある場合"	""	"1件もアップロードされないこと"	"/efs_test/out/a.csv、/efs_test/out/sub/b.csv が存在する。
+S3に test/sub/b.csv が存在する。"	"/efs_test/out/ s3://test-bucket/test/ false"	"戻り値は1で返却される
+S3に test/a.csv が作成されない
+ログに[e.p.9001]がlevel:ERROR、errorCode:1で出力される
+エラー内容：コピー先オブジェクトが存在し、上書きが許可されていません。"
