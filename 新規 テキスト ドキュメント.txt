@@ -1,4 +1,166 @@
-import os
+    def copy_s3_to_efs(self, file: str, file_path: str, over_write: bool) -> int:
+        # S3からEFSへファイルまたはフォルダをコピーする。
+        # 戻り値: 0=成功、1=入力・処理エラー、-1=システムエラー
+
+        # S3 URIをバケット名とキーに分ける。
+        try:
+            bucket, key = split_s3_uri(file, "source", allow_empty_key=True)
+        except ValueError:
+            self.error_log(self.location(), 1, "コピー元S3 URIが不正です。")
+            return 1
+
+        # フォルダかファイルかを判定する。
+        if not key or key.endswith("/"):
+            return self._copy_s3_folder(bucket, key, file_path, over_write)
+        return self._copy_s3_file(bucket, key, file_path, over_write)
+
+    def _copy_s3_folder(self, bucket: str, prefix: str, file_path: str, over_write: bool) -> int:
+        root = Path(file_path)
+        result = self._check_target(file_path, root, over_write, is_root=True)
+        if result != 0:
+            return result
+
+        s3 = create_s3_client()
+        try:
+            # プレフィックスからキーを取得する。
+            try:
+                paginator = s3.get_paginator("list_objects_v2")
+                keys = [
+                    obj["Key"]
+                    for page in paginator.paginate(Bucket=bucket, Prefix=prefix)
+                    for obj in page.get("Contents", [])
+                    if not obj["Key"].endswith("/")
+                ]
+            except ClientError as exc:
+                code = str(exc.response.get("Error", {}).get("Code", ""))
+                if code in NOT_FOUND_CODES:
+                    self.error_log(self.location(), 1, "コピー元S3フォルダが存在しません。")
+                    return 1
+                raise
+
+            if not keys:
+                self.error_log(self.location(), 1, "コピー元S3フォルダにファイルがありません。")
+                return 1
+
+            # 全キーを先にチェックする。
+            copies = []
+            for object_key in keys:
+                relative_key = object_key[len(prefix):]
+                if not relative_key or relative_key.startswith("/"):
+                    self.error_log(self.location(), 1, "コピー元S3キーが不正です。")
+                    return 1
+
+                full_path = os.path.join(file_path, relative_key)
+                target = Path(full_path)
+                result = self._check_target(full_path, target, over_write, root=root)
+                if result != 0:
+                    return result
+                copies.append((object_key, target))
+
+            # キー分コピーする。失敗しても残りは継続する。
+            failed = []
+            for object_key, target in copies:
+                try:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    result = self._download_object(s3, bucket, object_key, target, over_write)
+                    if result != 0:
+                        return result
+                except Exception as exc:
+                    failed.append(f"{object_key}: {exc!r}")
+
+            if failed:
+                self.error_log(self.location(), -1,
+                               "S3からのダウンロードに失敗しました。" + "; ".join(failed))
+                return -1
+            return 0
+        finally:
+            s3.close()
+
+    def _copy_s3_file(self, bucket: str, key: str, file_path: str, over_write: bool) -> int:
+        full_path = file_path
+        if Path(file_path).is_dir():
+            full_path = os.path.join(file_path, PurePosixPath(key).name)
+        target = Path(full_path)
+
+        result = self._check_target(full_path, target, over_write)
+        if result != 0:
+            return result
+
+        s3 = create_s3_client()
+        try:
+            if not s3_exists(s3, bucket, key):
+                self.error_log(self.location(), 1, "コピー元オブジェクトが存在しません。")
+                return 1
+            return self._download_object(s3, bucket, key, target, over_write)
+        finally:
+            s3.close()
+
+    # ------------------------------- 共通メソッド -------------------------------
+    def _check_target(self, full_path: str, target: Path, over_write: bool,
+                      root: Path = None, is_root: bool = False) -> int:
+        # コピー先フルパスの「..」チェック
+        if has_parent_reference(full_path):
+            self.error_log(self.location(), 1, "コピー先パスに「..」は指定できません。")
+            return 1
+
+        # フォルダコピー時、シンボリックリンク等でコピー先の外に出ないか確認する。
+        if root is not None:
+            try:
+                target.resolve().relative_to(root.resolve())
+            except ValueError:
+                self.error_log(self.location(), 1, "コピー元S3キーが不正です。")
+                return 1
+
+        # コピー先フォルダ存在チェック
+        folder = target if is_root else target.parent
+        if root is not None:
+            # フォルダコピーでは未作成のサブフォルダを許可する。
+            while not folder.exists() and folder != root:
+                folder = folder.parent
+        if not folder.is_dir():
+            self.error_log(self.location(), 1, "コピー先ディレクトリが存在しません。")
+            return 1
+        if not os.access(folder, os.W_OK | os.X_OK):
+            self.error_log(self.location(), -1, "コピー先ディレクトリに書き込めません。")
+            return -1
+
+        if is_root:
+            return 0
+
+        # コピー先ファイルのチェック
+        if target.exists() or target.is_symlink():
+            if not target.is_file():
+                self.error_log(self.location(), 1, "コピー先にファイル以外が存在します。")
+                return 1
+            if not over_write:
+                self.error_log(self.location(), 1, "コピー先ファイルが存在し、上書きが許可されていません。")
+                return 1
+            if not os.access(target, os.W_OK):
+                self.error_log(self.location(), -1, "コピー先ファイルに書き込めません。")
+                return -1
+        return 0
+
+    def _download_object(self, s3, bucket: str, key: str, target: Path, over_write: bool) -> int:
+        # 一時ファイルへダウンロードしてからコピー先へ反映する。
+        fd, temporary_name = tempfile.mkstemp(
+            dir=target.parent, prefix=f".{target.name}.", suffix=".part"
+        )
+        os.close(fd)
+        temporary_path = Path(temporary_name)
+        try:
+            s3.download_file(bucket, key, str(temporary_path))
+            os.chmod(temporary_path, 0o664)
+            if over_write:
+                os.replace(temporary_path, target)
+            else:
+                try:
+                    os.link(temporary_path, target)
+                except FileExistsError:
+                    self.error_log(self.location(), 1, "処理中に別プロセスがコピー先ファイルを作成しました。")
+                    return 1
+            return 0
+        finally:
+            temporary_path.unlink(missing_ok=True)import os
 import tempfile
 import traceback
 from pathlib import Path, PurePosixPath
