@@ -1,7 +1,13 @@
-    def upload_one_file(self, s3, bucket: str, source_file: Path, destination_key: str) -> int:
-        # EFSのファイル1件をS3へアップロードする（フォルダ指定・ファイル指定の共通処理）。
+    def upload_one_file(self, s3, bucket: str, source_file: Path, destination_key: str, over_write: bool) -> int:
+        # EFSのファイル1件を、S3のコピー先キーへアップロードする（フォルダ指定・ファイル指定の共通処理）。
+        # 戻り値: 0=成功、1=処理エラー（ログは本メソッドで出力済み）。
+
+        # 上書きfalseの場合だけ、S3上に同じキーがないことを事前確認する。
+        if not over_write and s3_exists(s3, bucket, destination_key):
+            self.error_log(self.location(), 1, "コピー先オブジェクトが存在し、上書きが許可されていません。")
+            return 1
+
         # NoSuchBucketだけを処理エラーとして扱い、それ以外の転送失敗は呼び出し元へ送出する。
-        # 戻り値: 0=成功、1=コピー先バケットなし。
         try:
             s3.upload_file(str(source_file), bucket, destination_key)
         except S3UploadFailedError as exc:
@@ -62,53 +68,17 @@
 
         s3 = create_s3_client()
         try:
-            if not is_directory:
-                # 上書きfalseの場合だけ、S3上に同じキーがないことを事前確認する。
-                if not over_write and s3_exists(s3, bucket, key):
-                    self.error_log(self.location(), 1, "コピー先オブジェクトが存在し、上書きが許可されていません。")
-                    return 1
-                return self.upload_one_file(s3, bucket, source_path, key)
+            if is_directory:
+                # コピー元ファイルごとに、コピー先キー（コピー先prefix＋相対パス）を作成してアップロードする。
+                for source_file in source_files:
+                    destination_key = f"{key}{source_file.relative_to(source_path).as_posix()}"
+                    result = self.upload_one_file(s3, bucket, source_file, destination_key, over_write)
+                    if result != 0:
+                        # エラーの場合、エラー箇所でログを出力しているのでここではログを出力しない
+                        return result
+                return 0
 
-            # コピー元ファイルごとのコピー先キー（コピー先prefix＋相対パス）を作成する。
-            uploads = [
-                (source_file, f"{key}{source_file.relative_to(source_path).as_posix()}")
-                for source_file in source_files
-            ]
-
-            # 上書きfalseの場合だけ、S3上に同じキーがないことを事前確認する（1件でも重複なら1件もアップロードしない）。
-            if not over_write:
-                existing_keys = set()
-                paginator = s3.get_paginator("list_objects_v2")
-                try:
-                    for page in paginator.paginate(Bucket=bucket, Prefix=key):
-                        existing_keys.update(obj["Key"] for obj in page.get("Contents", []))
-                except ClientError as exc:
-                    code = str(exc.response.get("Error", {}).get("Code", ""))
-                    if code == "NoSuchBucket":
-                        self.error_log(self.location(), 1, "コピー先バケットが存在しません。")
-                        return 1
-                    raise
-
-                if {destination_key for _, destination_key in uploads} & existing_keys:
-                    self.error_log(self.location(), 1, "コピー先オブジェクトが存在し、上書きが許可されていません。")
-                    return 1
-
-            # 失敗したファイルは記録して残りを続ける。
-            failed_uploads = []
-            for source_file, destination_key in uploads:
-                try:
-                    result = self.upload_one_file(s3, bucket, source_file, destination_key)
-                except Exception as exc:
-                    failed_uploads.append((destination_key, exc))
-                    continue
-                if result != 0:
-                    # エラー箇所でログ出力済みのため、ここでは出力しない。
-                    return result
-
-            if failed_uploads:
-                details = "; ".join(f"{k}: {e!r}" for k, e in failed_uploads)
-                self.error_log(self.location(), -1, f"S3へのアップロードに失敗しました。{len(failed_uploads)}件: {details}")
-                return -1
-            return 0
+            # コピー元がファイル指定の場合
+            return self.upload_one_file(s3, bucket, source_path, key, over_write)
         finally:
             s3.close()
