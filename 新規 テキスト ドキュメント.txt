@@ -1,7 +1,9 @@
 import os
 import tempfile
 import traceback
-from pathlib import Path, PurePosixPath
+#●●●●●●●●使わなくなったのでコメント化
+#from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 import boto3
 from boto3.exceptions import S3UploadFailedError
@@ -131,8 +133,8 @@ class ApCopyFileS3EfsService(appBase.AppBaseClass):
             self.error_log(self.location(), -1, "コピー先ディレクトリに書き込めません。" )
             return -1     
          
-        s3toefs = 1      
-        s3 = create_s3_client() 
+        s3toefs = 1    
+        s3 = create_s3_client()   
         # bucketもしくはフォルダがコピー対象か/でチェックする           
         if not key or key.endswith("/"):
             try:
@@ -160,101 +162,116 @@ class ApCopyFileS3EfsService(appBase.AppBaseClass):
                 # keys分処理を繰り返す
                 for object_key in keys:
                     #フルパスを作成する
-                    full_path = destination_root + object_key
+                    # 取得したキーが/で始まる場合があるため、キーがフルパスであることを確認する。
+                    if self.has_invalid_s3_key(object_key):
+                        self.error_log(self.location(), 1, "コピー元S3キーが不正です。")
+                        return 1
+                    full_path = destination_root / object_key
 
-                    result = aaa(s3,full_path,s3toefs)
+                    result = self.aaa(s3,bucket, object_key, full_path,over_write,s3toefs)
                     if result != 0:
                         # エラーの場合、エラーヵ所でログを出力しているのでここではログを出力しない
                         return result   
             finally:
                 s3.close()
-            # 正常終了のため、resultを0に設定
-            result = 0
+            # 正常終了のため、0を返却する
+            return 0
 
-        # コピー元がファイル指定の場合
-        full_file_path = destination_root + key
         try:
-            result = aaa(s3,full_file_path,s3toefs)
+            # コピー元がファイル指定の場合
+            if self.has_invalid_s3_key(key):
+                self.error_log(self.location(), 1, "コピー元S3キーが不正です。")
+                return 1
+            full_file_path = destination_root / key
+            result = self.aaa(s3,bucket, key, full_file_path,over_write,s3toefs)
             if result != 0:
                 # エラーの場合、エラーヵ所でログを出力しているのでここではログを出力しない
                 return result
         finally:
             s3.close()
 
+        # 正常終了の場合0を返却する。
+        return 0
+    
+    # S3キー不正チェック(S3キーの内容によっては悪さができるのでここでチェックする)
+    # 引数: key - チェック対象のS3キー
+    # 戻り値: 不正な場合True、正常な場合False
+    def has_invalid_s3_key(self,key: str) -> bool:
+        parts = key.split("/")
+        return key.startswith("/") or any(
+        part in ("", ".", "..") for part in parts
+    )
+    # ●●●●いらない
+    # def bbb(self, destination_root, object_key):
+    #     key_path = PurePosixPath(object_key)
+    #     if key_path.is_absolute() or ".." in key_path.parts:
+    #         # 不正なキーとしてエラーにする
+    #         self.error_log(self.location(), 1, "コピー元キーが不正です。" )
+    #         return None
+    #     full_path = destination_root.joinpath(*key_path.parts)
+    #     return full_path
 
-        # ディレクトリ指定ならS3キーの末尾をファイル名としてコピー先に追加する。
-        filename = PurePosixPath(key).name
-        destination_path = Path(file_path)
-
-        if destination_path.is_dir():
-            destination_path = destination_path / filename
-        destination_dir = destination_path.resolve().parent
-
-        # 出力先ディレクトリは自動作成せず、存在と書込権限を事前確認する。
-        if not destination_dir.is_dir():
-            self.error_log(self.location(), 1, "コピー先ディレクトリが存在しません。" )
+    # コピー処理
+    def aaa(self, s3,bucket, key, full_file_path,over_write,s3toefs):
+        
+        # ここにコピー処理の実装を追加する
+        result = has_parent_reference(str(full_file_path))
+        if result:
+            self.error_log(self.location(), 1, "コピー先フルパスが異常です。" )
             return 1
-
-        if not os.access(destination_dir, os.W_OK | os.X_OK):
-            self.error_log(self.location(), -1, "コピー先ディレクトリに書き込めません。" )
-            return -1
-
-        if destination_path.is_file():
+        # ●●●●コピー先フォルダチェック、S3キーのチェック、フルパスの..チェックを行っているのでここでの正規化のチェックは不要
+        # 上プラス正規化すると//や/./などが強制的に修正され逆に問題が発生するのでチェックを行わない。
+        
+        # コピー先に既存ファイルがあるか確認する。
+        if Path(full_file_path).is_file():
             if not over_write:
                 self.error_log(self.location(), 1, "コピー先ファイルが存在し、上書きが許可されていません。" )
                 return 1
-            if not os.access(destination_path, os.W_OK):
+            if not os.access(full_file_path, os.W_OK):
                 self.error_log(self.location(), -1, "コピー先ファイルに書き込めません。" )
                 return -1
+        
+        # コピー先ディレクトリとファイル名を取得する。
+        destination_dir = Path(full_file_path).parent
+        filename = Path(full_file_path).name
 
-        s3 = create_s3_client()
-        try:
-            # ダウンロード前にS3上のコピー元を確認する。未存在は処理エラーとして返す。
-            if not s3_exists(s3, bucket, key):
-                self.error_log(self.location(), 1, "コピー元オブジェクトが存在しません。")
-                return 1
-
-            # 同じディレクトリに一時ファイルを作り、不完全なコピー先が残るのを防ぐ。
-            fd, temporary_name = tempfile.mkstemp(
-                dir=destination_dir,
-                prefix=f".{filename}.",
-                suffix=".part",
-            )
-            os.close(fd)
-            temporary_path = Path(temporary_name)
-
-            try:
-                # まず一時ファイルへダウンロードし、完了後にコピー先へ反映する。
-                s3.download_file(bucket, key, str(temporary_path))
-
-                # 一時ファイルは権限0600で作成されるため、コピー先の権限を0664にする。
-                # (新規・上書きともに0664。上書きの場合も既存ファイルの権限は引き継がない)
-                os.chmod(temporary_path, 0o664)
-
-                if over_write:
-                    # 上書きあり: 完成した一時ファイルで既存フ ァイルを置き換える。
-                    os.replace(temporary_path, destination_path)
-                else:
-                    # 上書きなし: 競合で先にファイルが作られた場合も上書きしない。
-                    try:
-                        os.link(temporary_path, destination_path)
-                    except FileExistsError:
-                        self.error_log(self.location(), 1, "処理中に別プロセスがコピー先ファイルを作成しました。")
-                        return 1
-            finally:
-                # 成功・失敗のどちらでも一時ファイルを残さない。
-                temporary_path.unlink(missing_ok=True)
-            return 0
-        finally:
-            s3.close()
-
-    def aaa(self, s3, full_file_path, s3toefs):
-        # ここにコピー処理の実装を追加する
-        result = has_parent_reference(full_file_path)
-        result = PurePosixPath(full_file_path)
-        if result != 0:
-            self.error_log(self.location(), 1, "コピー先フルパスが異常です。" )
+        # ダウンロード前にS3上のコピー元を確認する。未存在は処理エラーとして返す。
+        if not s3_exists(s3, bucket, key):
+            self.error_log(self.location(), 1, "コピー元オブジェクトが存在しません。")
             return 1
+
+        # 同じディレクトリに一時ファイルを作り、不完全なコピー先が残るのを防ぐ。
+        # 親フォルダが存在しないとエラーになるため、一時ファイル用の親フォルダを作成する。
+        destination_dir.mkdir(parents=True, exist_ok=True)
+        fd, temporary_name = tempfile.mkstemp(
+            dir=destination_dir,
+            prefix=f".{filename}.",
+            suffix=".part",
+        )
+        os.close(fd)
+        temporary_path = Path(temporary_name)
+
+        try:
+            # まず一時ファイルへダウンロードし、完了後にコピー先へ反映する。
+            s3.download_file(bucket, key, str(temporary_path))
+
+            # 一時ファイルは権限0600で作成されるため、コピー先の権限を0664にする。
+            # (新規・上書きともに0664。上書きの場合も既存ファイルの権限は引き継がない)
+            os.chmod(temporary_path, 0o664)
+
+            if over_write:
+                # 上書きあり: 完成した一時ファイルで既存フ ァイルを置き換える。
+                os.replace(temporary_path, full_file_path)
+            else:
+                # 上書きなし: 競合で先にファイルが作られた場合も上書きしない。
+                try:
+                    os.link(temporary_path, full_file_path)
+                except FileExistsError:
+                    self.error_log(self.location(), 1, "処理中に別プロセスがコピー先ファイルを作成しました。")
+                    return 1
+        finally:
+            # 成功・失敗のどちらでも一時ファイルを残さない。
+            temporary_path.unlink(missing_ok=True)
         return 0
     
     def copy_efs_to_s3(self, file: str, file_path: str, over_write: bool) -> int:
