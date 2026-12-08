@@ -1,49 +1,1772 @@
-観点名	概要	パターン	試験項目
-入力チェックの網羅性	引数が不正な場合の動作を確認する（方向に依存しない共通チェック）。	必須の引数が指定されない、または形式が不正な場合の動作をパターン化して確認する。	"・引数が1個以下、または4個以上。
-・コピー元/コピー先が空文字。
-・コピー元/コピー先が「s3://」「/」のどちらでも始まらない（大文字「S3://」を含む）。
-・ワイルドカード（* ?）を含む（コピー元／コピー先のどちらか）。
-・上書きオプションが空文字／true・false以外。（大文字小文字・前後の空白は許容されること）
-・コピー方向不正（S3⇒S3、EFS⇒EFS）。
-・上書きオプションを省略した場合はtrue（上書きあり）で動作する。"
-入力チェックの網羅性	コピー方向ごとのパス・S3 URI・S3キーのチェックを確認する。	S3⇒EFS、EFS⇒S3それぞれで、パスやキーの内容によって発生する分岐をパターン化して確認する。	"【S3⇒EFS】
-・コピー元S3 URIが不正（バケット名なし。例：s3:///key）→ 戻り値1。
-・コピー元S3キーが不正：先頭が「/」、または「//」「/./」「/../」など、空・「.」・「..」の区切りを含む（ファイル／フォルダ配下のオブジェクト）→ 戻り値1。
-・コピー先フルパスに「..」を含む → 戻り値1。
-【EFS⇒S3】
-・コピー先S3 URIが不正（バケット名なし）→ 戻り値1。
-・コピー先prefixが「/」で終わらない（フォルダコピー）→ 戻り値1。
-・コピー元パスに「..」を含む → 戻り値1。
-・コピー先S3キーに「..」を含む場合は、チェック対象外でそのままキーとして扱われる。※要確認"
-処理フローの網羅性	S3⇒EFS間の正常、異常を確認する。	S3側、EFS側それぞれの状態によって発生する分岐をパターン化して確認する。コピー途中で失敗しても、コピー先ファイルが壊れないことを確認する。	"・コピー元がS3に存在しない（404／NoSuchKey／NotFound／NoSuchBucket）→ 戻り値1。（フォルダはバケットなし、オブジェクトなし、マーカーのみを含む）※オブジェクトなしは「keys空チェック」追加が前提
-・S3に接続できない／権限なし（403）／S3エラー（500等）→ 戻り値-1。
-・コピー先：ファイルは親ディレクトリ、フォルダはコピー先ディレクトリが存在しない → 戻り値1／書込権限がない → 戻り値-1。※ファイルのコピー先はファイルのフルパスとする修正が前提
-・既存ファイルあり：上書きfalse→戻り値1／true→上書き、権限0664。
-・既存ファイルが読み取り専用で上書きできない → 戻り値-1。
-・コピー先パスにディレクトリが存在する（ファイル名と同名）。※要確認
-・コピー先の親フォルダがない場合：フォルダはサブフォルダが自動作成される。
-・ダウンロード途中で例外が発生（新規／上書き）→ 戻り値-1、一時ファイルが残らない。
-・処理中に別プロセスが同名ファイルを作成（上書きfalse）→ 戻り値1。
+import os
+import shutil
+from pathlib import Path
+from unittest.mock import Mock
 
-【フォルダのみ】
-・直下とサブフォルダ内のファイルがコピーされる。コピー先は「コピー先ディレクトリ＋S3キー全体（prefixを含む）」となる。
-・「/」で終わるマーカーオブジェクトはコピー対象外。
-・バケットのみ指定（s3://bucket）で全オブジェクトをコピーする。※要確認
-・類似prefix（dir/とdir2/）を取り違えない。一覧が複数ページ（1000件超）でも全件コピーされる。
-・上書きfalseで既存ファイルあり → その時点で戻り値1で中断。それ以前のファイルはコピー済み、以降は未処理。
-・途中のファイルで失敗 → その時点で中断し、戻り値（1／-1）を返す。失敗の集約はしない。
-・S3キー不正のオブジェクトを含む → その時点で戻り値1で中断。それ以前のファイルはコピー済み。※事前チェックに変更する場合は1件もコピーしない
-・「/」なし（s3://bucket/dir）でオブジェクトなし → ファイル扱いで戻り値1。"
-処理フローの網羅性	EFS⇒S3間の正常、異常を確認する。	S3側、EFS側それぞれの状態によって発生する分岐をパターン化して確認する。	"・コピー元がEFSに存在しない → 戻り値1。（EFSのネガティブキャッシュ更新後も存在しない場合）
-・コピー元フォルダにファイルがない（空、サブフォルダのみを含む）→ 戻り値1。
-・コピー元ファイルに読込権限がない → 戻り値-1。
-・コピー先S3バケットが存在しない → 戻り値1。
-・コピー先の存在確認で例外が発生（403／500等）→ 戻り値-1。
-・アップロード途中で例外が発生（NoSuchBucket以外のS3UploadFailedErrorを含む）→ 戻り値-1。
-・コピー先がバケットのみ：ファイルはコピー元ファイル名がキー、フォルダは相対パスがキーになる。
-・上書きfalseで同名あり → 戻り値1。
+import boto3
+import pytest
+from boto3.exceptions import S3UploadFailedError
+from botocore.exceptions import ClientError, EndpointConnectionError
 
-【フォルダのみ】
-・直下とサブフォルダ内のファイルがアップロードされ、キーに相対パスが入る（prefix＋相対パス）。
-・上書きfalseの事前重複確認で、一覧が複数ページ（1000件超）でも検出できる。→ 1件もアップロードしない。※事前確認を削除する場合は、重複ファイルで中断し、それ以前のファイルはアップロード済みとなる
-・途中のファイルで失敗 → その時点で中断し、戻り値（1／-1）を返す。それ以前はアップロード済み、以降は未処理。"
+from kikin.fw.infra.external import fileCopyS3EfsService as service
+
+
+def _env(name):
+    value = os.environ.get(name)
+    if not value:
+        pytest.exit(f"環境変数 {name} が未設定です。試験の前に設定してください。", returncode=2)
+    return value
+
+
+S3_ENDPOINT_URL = _env("S3_ENDPOINT_URL")
+REGION = "ap-northeast-1"
+EFS_OUT = Path(_env("EFS_TEST_DIR")) / "out"
+S3_BUCKET = "test-bucket"
+S3_DATA = b"S3DATA"
+EFS_DATA = b"EFSDATA"
+ORIGINAL_DATA = b"originalcontent\n"
+
+# rootユーザーでは権限エラー(0555/0444)を再現できないため、該当試験はスキップする。
+NOT_ROOT = pytest.mark.skipif(os.geteuid() == 0, reason="rootユーザーでは権限エラーを再現できない")
+
+
+class S3Path:
+    # S3のパス。efs(Path)と同じ書き方で使えるようにする。
+
+    def __init__(self, client, bucket, prefix=""):
+        self.client = client
+        self.bucket = bucket
+        self.prefix = prefix.strip("/")
+
+    def __truediv__(self, name):
+        key = f"{self.prefix}/{name}" if self.prefix else name
+        return S3Path(self.client, self.bucket, key)
+
+    def __str__(self):
+        return f"s3://{self.bucket}/{self.prefix}" if self.prefix else f"s3://{self.bucket}"
+
+    @property
+    def root(self):
+        # バケット直下
+        return S3Path(self.client, self.bucket)
+
+    @property
+    def folder(self):
+        # フォルダ指定（末尾「/」）のURI
+        return f"{self}/"
+
+    def with_bucket(self, bucket):
+        # 別のバケット名(存在しないバケットの試験用)
+        return S3Path(self.client, bucket, self.prefix)
+
+    def put(self, data):
+        self.client.put_object(Bucket=self.bucket, Key=self.prefix, Body=data)
+
+    def read(self):
+        return self.client.get_object(Bucket=self.bucket, Key=self.prefix)["Body"].read()
+
+    def exists(self):
+        try:
+            self.client.head_object(Bucket=self.bucket, Key=self.prefix)
+            return True
+        except ClientError:
+            return False
+
+
+class ProxyClient:
+    # 実S3クライアントを包み、指定キーのダウンロード／アップロードだけ失敗させる。
+
+    def __init__(self, real, fail_download=(), fail_upload=()):
+        self._real = real
+        self._fail_download = set(fail_download)
+        self._fail_upload = set(fail_upload)
+
+    def __getattr__(self, name):
+        return getattr(self._real, name)
+
+    def download_file(self, bucket, key, filename, *args, **kwargs):
+        if key in self._fail_download:
+            raise ClientError({"Error": {"Code": "500", "Message": "Internal Server Error"}}, "GetObject")
+        return self._real.download_file(bucket, key, filename, *args, **kwargs)
+
+    def upload_file(self, filename, bucket, key, *args, **kwargs):
+        if key in self._fail_upload:
+            raise ClientError({"Error": {"Code": "500", "Message": "Internal Server Error"}}, "PutObject")
+        return self._real.upload_file(filename, bucket, key, *args, **kwargs)
+
+    def close(self):
+        pass
+
+
+@pytest.fixture
+def efs():
+    # EFS：/efs_test/out に試験用の src.csv を用意して返す。
+    if EFS_OUT.exists():
+        shutil.rmtree(EFS_OUT)
+    EFS_OUT.mkdir(parents=True)
+    (EFS_OUT / "src.csv").write_bytes(ORIGINAL_DATA)
+    return EFS_OUT
+
+
+@pytest.fixture
+def s3():
+    # S3(Floci)：test-bucket を空にし、test/sample.csv のみ存在する状態にして返す。
+    client = boto3.client("s3", endpoint_url=S3_ENDPOINT_URL, region_name=REGION)
+    try:
+        client.create_bucket(Bucket=S3_BUCKET,
+                             CreateBucketConfiguration={"LocationConstraint": REGION})
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] not in ("BucketAlreadyOwnedByYou", "BucketAlreadyExists"):
+            raise
+    for obj in client.list_objects_v2(Bucket=S3_BUCKET).get("Contents", []):
+        client.delete_object(Bucket=S3_BUCKET, Key=obj["Key"])
+
+    path = S3Path(client, S3_BUCKET, "test")
+    (path / "sample.csv").put(S3_DATA)
+    return path
+
+
+def run(*args):
+    # 処理を実行し、(戻り値, output_logの呼び出し記録)を返す。
+    copier = service.ApCopyFileS3EfsService(list(args))          # 実際のクラスを生成する
+    copier.output_log = Mock(wraps=copier.output_log)           # output_logをモック化して呼び出し記録を残す
+    return copier.run(copier.do_copy), copier.output_log
+
+
+def check_log(log, error_code, message_id, text):
+    # ログが1件出力され、エラーコード・ID・エラー内容が期待どおりであることを確認する。
+    log.assert_called_once()
+    assert log.call_args.args[1:3] == (error_code, message_id)
+    assert text in log.call_args.args[3][0]
+
+
+def check_log_code(log, error_code, message_id):
+    # ログが1件出力され、エラーコード・IDが期待どおりであることを確認する（エラー内容は確認しない）。
+    log.assert_called_once()
+    assert log.call_args.args[1:3] == (error_code, message_id)
+
+
+def client_error(code, operation="HeadObject", message=None):
+    # S3のエラー(ClientError)を作る。
+    return ClientError(
+        {
+            "Error": {"Code": code, "Message": message or code},
+            "ResponseMetadata": {"HTTPStatusCode": int(code) if code.isdigit() else 404},
+        },
+        operation,
+    )
+
+
+def upload_failed(code=None):
+    # boto3のアップロード失敗(S3UploadFailedError)を作る。codeを指定すると原因のClientErrorが付く。
+    try:
+        try:
+            if code:
+                raise client_error(code, "PutObject")
+            raise RuntimeError("cause")
+        except Exception:
+            raise S3UploadFailedError("upload failed")
+    except S3UploadFailedError as exc:
+        return exc
+
+
+def use_client(monkeypatch, client):
+    # サービスが利用するS3クライアントを差し替える。
+    monkeypatch.setattr(service, "create_s3_client", lambda: client)
+    return client
+
+
+def part_files(path):
+    # 残っている一時ファイル（.part）の一覧
+    return list(Path(path).rglob("*.part"))
+
+
+# ======================================================================
+# 入力チェックの網羅性（do_copy共通のチェック）
+# ======================================================================
+
+
+def test1():
+    # test1：引数が指定されていない場合
+    # 実行
+    result, log = run()
+
+    # 戻り値判定
+    assert result == 1
+
+    # ログ判定
+    check_log(log, 1, "e.p.9001", "引数は2個または3個指定してください。")
+
+
+def test2(s3, efs):
+    # test2：コピー先パスが未指定の場合（引数が1個）
+    # 実行
+    result, log = run(str(s3 / "sample.csv"))
+
+    # 戻り値判定
+    assert result == 1
+
+    # ログ判定
+    check_log(log, 1, "e.p.9001", "引数は2個または3個指定してください。")
+
+
+def test3(s3, efs):
+    # test3：引数が4個指定された場合
+    # 実行
+    result, log = run(str(s3 / "sample.csv"), str(efs / "new.csv"), "true", "extra")
+
+    # 戻り値判定
+    assert result == 1
+
+    # コピー先にファイルが作成されていないか
+    assert not (efs / "new.csv").exists(), "コピー先にファイルが作成されない想定"
+
+    # ログ判定
+    check_log(log, 1, "e.p.9001", "引数は2個または3個指定してください。")
+
+
+def test4(s3, efs):
+    # test4：コピー元ファイルが空文字の場合
+    # 実行
+    result, log = run("", str(efs / "new.csv"))
+
+    # 戻り値判定
+    assert result == 1
+
+    # コピー先にファイルが作成されていないか
+    assert not (efs / "new.csv").exists(), "コピー先にファイルが作成されない想定"
+
+    # ログ判定
+    check_log(log, 1, "e.p.9001", "コピー元またはコピー先が空です。")
+
+
+def test5(s3, efs):
+    # test5：コピー先パスが空文字の場合
+    # 入力値：s3://test-bucket/test/sample.csv (空文字)
+    # 実行
+    result, log = run(str(s3 / "sample.csv"), "")
+
+    # 戻り値判定
+    assert result == 1
+
+    # ログ判定
+    check_log(log, 1, "e.p.9001", "コピー元またはコピー先が空です。")
+
+
+def test6(s3, efs):
+    # test6：コピー元が「S3://」「/」のどちらでも始まらない場合
+    # 入力情報定義：「s3://」を除いた、S3パスでもEFSパスでもない指定
+    file = str(s3 / "sample.csv").replace("s3://", "")
+
+    # 実行
+    result, log = run(file, str(efs / "new.csv"))
+
+    # 戻り値判定
+    assert result == 1
+
+    # コピー先にファイルが作成されていないか
+    assert not (efs / "new.csv").exists(), "コピー先にファイルが作成されない想定"
+
+    # ログ判定
+    check_log(log, 1, "e.p.9001", "パスにはS3 URIまたは絶対パスを指定してください。")
+
+
+def test7(s3, efs):
+    # test7：コピー先が「S3://」「/」のどちらでも始まらない場合（EFS相対パス）
+    # 入力情報定義：「/」を除いた、EFSパスでもS3パスでもない指定
+    file = str(efs / "new.csv").removeprefix("/")
+
+    # 実行
+    result, log = run(str(s3 / "sample.csv"), file)
+
+    # 戻り値判定
+    assert result == 1
+
+    # コピー先にファイルが作成されていないか
+    assert not (efs / "new.csv").exists(), "コピー先にファイルが作成されない想定"
+
+    # ログ判定
+    check_log(log, 1, "e.p.9001", "パスにはS3 URIまたは絶対パスを指定してください。")
+
+
+def test8(s3, efs):
+    # test8：コピー元が大文字の「S3://」で始まる場合
+    # 入力情報定義：「s3://」を大文字「S3://」に置き換えた指定
+    file = str(s3 / "sample.csv").replace("s3://", "S3://")
+
+    # 実行
+    result, log = run(file, str(efs / "new.csv"))
+
+    # 戻り値判定
+    assert result == 1
+
+    # コピー先にファイルが作成されていないか
+    assert not (efs / "new.csv").exists(), "コピー先にファイルが作成されない想定"
+
+    # ログ判定
+    check_log(log, 1, "e.p.9001", "パスにはS3 URIまたは絶対パスを指定してください。")
+
+
+def test9(s3, efs):
+    # test9：コピー元に「*」を指定した場合
+    # 実行
+    result, log = run(str(s3 / "sample*.csv"), str(efs / "new.csv"))
+
+    # 戻り値判定
+    assert result == 1
+
+    # コピー先にファイルが作成されていないか
+    assert not (efs / "new.csv").exists(), "コピー先にファイルが作成されない想定"
+
+    # ログ判定
+    check_log(log, 1, "e.p.9001", "ワイルドカードは指定できません。")
+
+
+def test10(s3, efs):
+    # test10：コピー先に「?」を指定した場合
+    # 実行
+    result, log = run(str(s3 / "sample.csv"), str(efs / "new?.csv"))
+
+    # 戻り値判定
+    assert result == 1
+
+    # コピー先にファイルが作成されていないか
+    assert not (efs / "new?.csv").exists(), "コピー先にファイルが作成されない想定"
+
+    # ログ判定
+    check_log(log, 1, "e.p.9001", "ワイルドカードは指定できません。")
+
+
+def test11(s3, efs):
+    # test11：上書きオプションが空文字の場合
+    # 実行
+    result, log = run(str(s3 / "sample.csv"), str(efs / "new.csv"), "")
+
+    # 戻り値判定
+    assert result == 1
+
+    # コピー先にファイルが作成されていないこと
+    assert not (efs / "new.csv").exists(), "コピー先ファイルが作成されない想定"
+
+    # ログ判定
+    check_log(log, 1, "e.p.9001", "上書きオプションにはtrueまたはfalseを指定してください。")
+
+
+def test12(s3, efs):
+    # test12：上書きオプションがtrue/false以外の場合
+    # 実行
+    result, log = run(str(s3 / "sample.csv"), str(efs / "new.csv"), "abc")
+
+    # 戻り値判定
+    assert result == 1
+
+    # コピー先にファイルが作成されていないか
+    assert not (efs / "new.csv").exists(), "コピー先にファイルが作成されない想定"
+
+    # ログ判定
+    check_log(log, 1, "e.p.9001", "上書きオプションにはtrueまたはfalseを指定してください。")
+
+
+@pytest.mark.parametrize("flag", ["TRUE", " False ", "true "])
+def test13(s3, efs, flag):
+    # test13：上書きオプションの大文字小文字・前後の空白が許容される場合
+    # 実行
+    result, log = run(str(s3 / "sample.csv"), str(efs / "new.csv"), flag)
+
+    # 戻り値判定、内容がS3と一致すること
+    assert result == 0
+    assert (efs / "new.csv").read_bytes() == S3_DATA
+
+    log.assert_not_called()
+
+
+def test14(s3, efs):
+    # test14：上書きオプションを省略した場合（省略時はtrue＝上書きする）
+    # 実行
+    result, log = run(str(s3 / "sample.csv"), str(efs / "src.csv"))
+
+    # 戻り値判定、コピー先の既存ファイルがS3の内容で上書きされること
+    assert result == 0
+    assert (efs / "src.csv").read_bytes() == S3_DATA
+
+    log.assert_not_called()
+
+
+def test15(s3, efs):
+    # test15：コピー元、コピー先がともにS3の場合
+    # 実行
+    result, log = run(str(s3 / "sample.csv"), str(s3 / "new.csv"))
+
+    # 戻り値判定
+    assert result == 1
+
+    # コピー先にファイルが作成されていないか
+    assert not (s3 / "new.csv").exists(), "コピー先にファイルが作成されない想定"
+
+    # ログ判定
+    check_log(log, 1, "e.p.9001", "コピー元またはコピー先の一方だけにS3 URIを指定してください。")
+
+
+def test16(s3, efs):
+    # test16：コピー元、コピー先がともにEFSの場合
+    # 実行
+    result, log = run(str(efs / "src.csv"), str(efs / "new.csv"))
+
+    # 戻り値判定
+    assert result == 1
+
+    # コピー先にファイルが作成されていないか
+    assert not (efs / "new.csv").exists(), "コピー先にファイルが作成されない想定"
+
+    # ログ判定
+    check_log(log, 1, "e.p.9001", "コピー元またはコピー先の一方だけにS3 URIを指定してください。")
+
+
+# ======================================================================
+# 入力チェックの網羅性（コピー方向ごとのパス・S3 URI・S3キーのチェック）
+# ======================================================================
+
+
+def test17(s3, efs):
+    # test17：コピー元（S3）にバケット名がない場合
+    # 実行（s3:///test/sample.csv）
+    result, log = run(str(s3.with_bucket("") / "sample.csv"), str(efs / "new.csv"))
+
+    # 戻り値判定
+    assert result == 1
+
+    # コピー先にファイルが作成されていないか
+    assert not (efs / "new.csv").exists(), "コピー先にファイルが作成されない想定"
+
+    # ログ判定
+    check_log(log, 1, "e.p.9001", "コピー元S3 URIが不正です。")
+
+
+@pytest.mark.parametrize(
+    "key",
+    ["test/../sample.csv", "test//sample.csv", "test/./sample.csv", "/test/sample.csv", "test/sample.csv/.."],
+)
+def test18(s3, efs, key):
+    # test18：コピー元（S3）のキーが不正な場合（ファイル指定。「..」「.」「//」、先頭「/」）
+    # 実行
+    result, log = run(f"s3://{S3_BUCKET}/{key}", str(efs / "new.csv"))
+
+    # 戻り値判定
+    assert result == 1
+
+    # コピー先にファイルが作成されていないこと
+    assert not (efs / "new.csv").exists(), "コピー先ファイルが作成されない想定"
+
+    # ログ判定
+    check_log(log, 1, "e.p.9001", "コピー元S3キーが不正です。")
+
+
+def test19(s3, efs):
+    # test19：コピー元（S3）のフォルダ内に不正なキーがある場合（途中で処理を中断する）
+    # 入力情報定義：test/a.csv（正常）、test/b//x.csv（不正）、test/sample.csv（正常）
+    (s3 / "a.csv").put(b"A")
+    s3.client.put_object(Bucket=S3_BUCKET, Key="test/b//x.csv", Body=b"X")
+
+    # 実行
+    result, log = run(s3.folder, str(efs))
+
+    # 戻り値判定
+    assert result == 1
+
+    # 不正なキーより前のファイルはコピー済みで、不正なキー以降は処理されていないこと
+    assert (efs / "test" / "a.csv").read_bytes() == b"A"
+    assert not (efs / "test" / "b" / "x.csv").exists(), "不正なキーのファイルは作成されない想定"
+    assert not (efs / "test" / "sample.csv").exists(), "不正なキー以降は処理されない想定"
+
+    # ログ判定
+    check_log(log, 1, "e.p.9001", "コピー元S3キーが不正です。")
+
+
+def test20(s3, efs):
+    # test20：コピー先パスに「..」が含まれる場合（S3⇒EFS、ファイル指定）
+    # 実行
+    result, log = run(str(s3 / "sample.csv"), str(efs / "../new.csv"))
+
+    # 戻り値判定
+    assert result == 1
+
+    # コピー先にファイルが作成されていないか
+    assert not (efs / "../new.csv").exists(), "コピー先にファイルが作成されない想定"
+
+    # ログ判定
+    check_log(log, 1, "e.p.9001", "コピー先フルパスが異常です。")
+
+
+def test21(s3, efs):
+    # test21：コピー先パスに「..」が含まれる場合（S3⇒EFS、フォルダ指定）
+    # 入力情報定義：コピー先を「efs/sub/..」とする
+    (efs / "sub").mkdir()
+
+    # 実行
+    result, log = run(s3.folder, str(efs / "sub" / ".."))
+
+    # 戻り値判定
+    assert result == 1
+
+    # コピー先にファイルが作成されていないか
+    assert not (efs / "test").exists(), "コピー先にファイルが作成されない想定"
+
+    # ログ判定
+    check_log(log, 1, "e.p.9001", "コピー先フルパスが異常です。")
+
+
+def test22(efs, s3):
+    # test22：コピー先（S3）にバケット名がない場合
+    # 実行（s3:///test/new.csv）
+    result, log = run(str(efs / "src.csv"), str(s3.with_bucket("") / "new.csv"))
+
+    # 戻り値判定
+    assert result == 1
+
+    # 有効なバケットにはファイルが作成されていないか
+    assert not (s3 / "new.csv").exists(), "コピー先にファイルが作成されない想定"
+
+    # ログ判定
+    check_log(log, 1, "e.p.9001", "コピー先S3 URIが不正です。")
+
+
+def test23(s3, efs):
+    # test23：コピー元（EFS）がディレクトリで、コピー先prefixが「/」で終わらない場合（※要確認）
+    # 実行
+    result, log = run(str(efs), str(s3 / "up.csv"))
+
+    # 戻り値判定
+    assert result == 1
+
+    # コピー先にオブジェクトが作成されていないこと
+    assert not (s3 / "up.csv").exists(), "コピー先オブジェクトが作成されない想定"
+    assert not (s3 / "up.csv" / "src.csv").exists(), "コピー先オブジェクトが作成されない想定"
+
+    # ログにはコピー先URI不正のエラーが出ること
+    check_log(log, 1, "e.p.9001", "コピー先S3 URIが不正です。")
+
+
+def test24(efs, s3):
+    # test24：コピー元パスに「..」が含まれる場合（EFS⇒S3）
+    # 入力情報定義：「..」を経由した先に実在するファイルを用意する
+    real_file = efs.parent / "src.csv"
+    real_file.write_bytes(ORIGINAL_DATA)
+
+    # 実行
+    result, log = run(str(efs / "../src.csv"), str(s3 / "new.csv"))
+
+    # 戻り値判定
+    assert result == 1
+
+    # コピー先にファイルが作成されていないか
+    assert not (s3 / "new.csv").exists(), "コピー先にファイルが作成されない想定"
+
+    # ログ判定（コピー元のチェックで、メッセージの文言は「フルパスが異常です。」で確認する）
+    check_log(log, 1, "e.p.9001", "フルパスが異常です。")
+
+
+def test25(efs, s3):
+    # test25：コピー先（S3）のキーに「..」が含まれる場合（チェック対象外で、そのままキーとして扱われる）
+    # 実行
+    result, log = run(str(efs / "src.csv"), f"s3://{S3_BUCKET}/test/../up.csv")
+
+    # 戻り値判定
+    assert result == 0
+
+    # 「up.csv」で終わるオブジェクトが作成されていること
+    keys = [obj["Key"] for obj in s3.client.list_objects_v2(Bucket=S3_BUCKET).get("Contents", [])]
+    assert any(key.endswith("up.csv") for key in keys)
+
+    log.assert_not_called()
+
+
+# ======================================================================
+# 処理フローの網羅性（S3⇒EFS：ファイル指定）
+# ======================================================================
+
+
+def test26(s3, efs):
+    # test26：コピー元がS3に存在しない場合（ファイル指定）
+    # 実行
+    result, log = run(str(s3 / "none.csv"), str(efs / "new.csv"), "false")
+
+    # 戻り値判定
+    assert result == 1
+
+    # コピー先にファイルが作成されていないか
+    assert not (efs / "new.csv").exists(), "コピー先にファイルが作成されない想定"
+
+    # ログ判定
+    check_log(log, 1, "e.p.9001", "コピー元オブジェクトが存在しません。")
+
+
+def test27(s3, efs):
+    # test27：コピー元（S3）のバケットが存在しない場合
+    # 実行
+    result, log = run(str(s3.with_bucket("not-exist-bucket") / "sample.csv"), str(efs / "new.csv"))
+
+    # 戻り値判定
+    assert result == 1
+
+    # コピー先にファイルが作成されていないか
+    assert not (efs / "new.csv").exists(), "コピー先にファイルが作成されない想定"
+
+    # ログ判定
+    check_log(log, 1, "e.p.9001", "コピー元オブジェクトが存在しません。")
+
+
+@pytest.mark.parametrize("error_code", ["404", "NoSuchKey", "NotFound", "NoSuchBucket"])
+def test28(efs, monkeypatch, error_code):
+    # test28：S3のHeadObject／一覧取得が未存在を示すエラーを返す場合（ファイル／フォルダ）
+    # 【ファイル】HeadObjectが未存在エラーを返す
+    not_found_client = Mock()
+    not_found_client.head_object.side_effect = client_error(error_code)
+    use_client(monkeypatch, not_found_client)
+
+    # 実行
+    result, log = run("s3://test-bucket/test/sample.csv", str(efs / "new.csv"))
+
+    # 戻り値判定
+    assert result == 1
+
+    # コピー先ファイル、一時ファイルが作成されていないこと
+    assert not (efs / "new.csv").exists(), "コピー先ファイルが作成されない想定"
+    assert part_files(efs) == [], "一時ファイルが残らない想定"
+
+    # ログには未存在メッセージだけが出て、S3のエラーコードは出ないこと
+    check_log(log, 1, "e.p.9001", "コピー元オブジェクトが存在しません。")
+    assert error_code not in log.call_args.args[3][0]
+    not_found_client.close.assert_called_once_with()
+
+    # 【フォルダ】一覧取得が未存在エラーを返す
+    not_found_client = Mock()
+    not_found_client.get_paginator.return_value.paginate.side_effect = client_error(
+        error_code, "ListObjectsV2"
+    )
+    use_client(monkeypatch, not_found_client)
+
+    # 実行
+    result, log = run("s3://test-bucket/test/", str(efs))
+
+    # 戻り値判定
+    assert result == 1
+
+    # ログ判定
+    check_log(log, 1, "e.p.9001", "コピー元S3フォルダが存在しません。")
+    not_found_client.close.assert_called_once_with()
+
+
+def test29(efs, monkeypatch):
+    # test29：S3に接続できない場合
+    # サービスが利用するS3クライアントで接続例外を発生させる。
+    invalid_client = Mock()
+    invalid_client.head_object.side_effect = EndpointConnectionError(
+        endpoint_url="http://unreachable"
+    )
+    invalid_s3 = S3Path(invalid_client, S3_BUCKET, "test")
+    use_client(monkeypatch, invalid_client)
+
+    # 実行
+    result, log = run(str(invalid_s3 / "sample.csv"), str(efs / "new.csv"), "false")
+
+    # 戻り値判定
+    assert result == -1
+
+    # コピー先にファイルが作成されていないか
+    assert not (efs / "new.csv").exists(), "コピー先にファイルが作成されない想定"
+
+    # ログ判定
+    check_log(log, -1, "e.p.9001", "EndpointConnectionError")
+    invalid_client.close.assert_called_once_with()
+
+
+@pytest.mark.parametrize("target", ["file", "folder"])
+@pytest.mark.parametrize("error_code, message", [("403", "Access Denied"), ("500", "Internal Server Error")])
+def test30(monkeypatch, efs, target, error_code, message):
+    # test30：S3へのアクセス権限がない場合・S3エラーが発生した場合（ファイル／フォルダ）
+    # S3クライアントを作成し、アクセス権限エラー／S3エラーを発生させる
+    error_client = Mock()
+    error_client.head_object.side_effect = client_error(error_code, message=message)
+    error_client.get_paginator.return_value.paginate.side_effect = client_error(
+        error_code, "ListObjectsV2", message
+    )
+    use_client(monkeypatch, error_client)
+
+    if target == "file":
+        source, destination = "s3://test-bucket/test/sample.csv", str(efs / "new.csv")
+    else:
+        source, destination = "s3://test-bucket/test/", str(efs)
+
+    # 実行
+    result, log = run(source, destination)
+
+    # 戻り値判定
+    assert result == -1
+
+    # コピー先にファイルが作成されていないこと
+    assert not (efs / "new.csv").exists(), "コピー先ファイルが作成されない想定"
+    assert not (efs / "test").exists(), "コピー先ファイルが作成されない想定"
+
+    # ログにはS3のエラー内容が出ること
+    check_log(log, -1, "e.p.9001", message)
+    error_client.close.assert_called_once_with()
+
+
+def test31(s3, efs):
+    # test31：コピー先ディレクトリが存在しない場合（ファイル／フォルダ）
+    nodir = efs.parent / "nodir"
+
+    # 【ファイル】実行
+    result, log = run(str(s3 / "sample.csv"), str(nodir / "new.csv"), "false")
+
+    # 戻り値判定
+    assert result == 1
+
+    # コピー先にファイルが作成されていないか
+    assert not (nodir / "new.csv").exists(), "コピー先にファイルが作成されない想定"
+
+    # ログ判定
+    check_log(log, 1, "e.p.9001", "コピー先ディレクトリが存在しません。")
+
+    # 【フォルダ】実行
+    result, log = run(s3.folder, str(nodir))
+
+    # 戻り値判定
+    assert result == 1
+
+    # コピー先ディレクトリが作成されていないか
+    assert not nodir.exists(), "コピー先ディレクトリが作成されない想定"
+
+    # ログ判定
+    check_log(log, 1, "e.p.9001", "コピー先ディレクトリが存在しません。")
+
+
+@NOT_ROOT
+def test32(s3, efs):
+    # test32：コピー先ディレクトリに書込権限がない場合（ファイル／フォルダ）
+    read_only_dir = efs / "ro"
+    read_only_dir.mkdir()
+    read_only_dir.chmod(0o555)  # 読み取り専用にする
+    try:
+        # 【ファイル】実行
+        result, log = run(str(s3 / "sample.csv"), str(read_only_dir / "new.csv"), "false")
+
+        # 戻り値判定
+        assert result == -1
+
+        # コピー先にファイルが作成されていないか
+        assert not (read_only_dir / "new.csv").exists(), "コピー先にファイルが作成されない想定"
+
+        # ログ判定
+        check_log(log, -1, "e.p.9001", "コピー先ディレクトリに書き込めません。")
+
+        # 【フォルダ】実行
+        result, log = run(s3.folder, str(read_only_dir))
+
+        # 戻り値判定
+        assert result == -1
+
+        # コピー先にファイルが作成されていないか
+        assert list(read_only_dir.iterdir()) == [], "コピー先にファイルが作成されない想定"
+
+        # ログ判定
+        check_log(log, -1, "e.p.9001", "コピー先ディレクトリに書き込めません。")
+    finally:
+        read_only_dir.chmod(0o755)  # 後始末のため権限を戻す
+
+
+def test33(s3, efs):
+    # test33：コピー先ファイルを指定、上書きオプションfalse、コピー先に同名ファイルがある場合
+    # 実行
+    result, log = run(str(s3 / "sample.csv"), str(efs / "src.csv"), "false")
+
+    # 戻り値判定
+    assert result == 1
+
+    # コピー先ファイルが上書きされていないこと
+    assert (efs / "src.csv").read_bytes() == ORIGINAL_DATA
+
+    # ログ判定
+    check_log(log, 1, "e.p.9001", "コピー先ファイルが存在し、上書きが許可されていません。")
+
+
+def test34(s3, efs):
+    # test34：コピー先ファイルを指定、上書きオプションtrue、コピー先に同名ファイルがある場合
+    # 実行
+    result, log = run(str(s3 / "sample.csv"), str(efs / "src.csv"), "true")
+
+    # 戻り値判定、内容がS3と一致すること
+    assert result == 0
+    assert (efs / "src.csv").read_bytes() == S3_DATA
+
+    # 一時ファイルが残っていないこと
+    assert part_files(efs) == []
+
+    log.assert_not_called()
+
+
+@pytest.mark.parametrize("flag", [None, "true", "false"])
+def test35(s3, efs, flag):
+    # test35：コピー先ファイルを指定、上書きオプション省略／true／false、コピー先が新規の場合
+    args = [str(s3 / "sample.csv"), str(efs / "new.csv")] + ([flag] if flag else [])
+
+    # 実行
+    result, log = run(*args)
+
+    # 戻り値判定、内容がS3と一致すること
+    assert result == 0
+    assert (efs / "new.csv").read_bytes() == S3_DATA
+
+    # 一時ファイルが残っていないこと
+    assert part_files(efs) == []
+
+    log.assert_not_called()
+
+
+def test36(s3, efs):
+    # test36：コピーしたファイルの権限が0664になる場合（新規／上書き）
+    # 【新規】実行
+    destination = efs / "permission.csv"
+    result, log = run(str(s3 / "sample.csv"), str(destination), "true")
+
+    # 戻り値判定、内容と権限がS3のコピー元および期待値と一致すること
+    assert result == 0
+    assert destination.read_bytes() == S3_DATA
+    assert destination.stat().st_mode & 0o777 == 0o664
+
+    # 【上書き】既存ファイルの権限が0600でも、0664になること
+    destination.chmod(0o600)
+    result, log = run(str(s3 / "sample.csv"), str(destination), "true")
+
+    # 戻り値判定
+    assert result == 0
+    assert destination.stat().st_mode & 0o777 == 0o664
+
+    # 一時ファイルが残っていないこと
+    assert part_files(efs) == []
+
+    log.assert_not_called()
+
+
+@NOT_ROOT
+def test37(s3, efs):
+    # test37：コピー先の既存ファイルが読み取り専用で上書きできない場合
+    # コピー先に読み取り専用のファイルを作成
+    dest_file = efs / "old.csv"
+    dest_file.write_bytes(ORIGINAL_DATA)
+    dest_file.chmod(0o444)  # 読み取り専用にする
+    try:
+        # 実行
+        result, log = run(str(s3 / "sample.csv"), str(dest_file), "true")
+
+        # 戻り値判定
+        assert result == -1
+
+        # 既存ファイルの内容が変わっていないか
+        assert dest_file.read_bytes() == ORIGINAL_DATA, "既存ファイルの内容が変わらない想定"
+
+        # ログ判定
+        check_log(log, -1, "e.p.9001", "コピー先ファイルに書き込めません。")
+    finally:
+        dest_file.chmod(0o644)  # 後始末のため権限を戻す
+
+
+@pytest.mark.parametrize("flag", [None, "true", "false"])
+def test38(s3, efs, flag):
+    # test38：コピー先にディレクトリを指定、上書きオプション省略／true／false、コピー先が新規の場合
+    #           （ディレクトリ配下に、コピー元のファイル名でコピーされる）
+    # 実行
+    result, log = run(str(s3 / "sample.csv"), str(efs), *([flag] if flag else []))
+
+    # 戻り値判定、内容がS3と一致すること
+    assert result == 0
+    assert (efs / "sample.csv").read_bytes() == S3_DATA
+
+    log.assert_not_called()
+
+
+def test39(s3, efs):
+    # test39：コピー先にディレクトリを指定、ディレクトリに同名ファイルがある場合（上書きfalse／true）
+    destination = efs / "sample.csv"
+    destination.write_bytes(ORIGINAL_DATA)
+
+    # 【上書きfalse】実行
+    result, log = run(str(s3 / "sample.csv"), str(efs), "false")
+
+    # 戻り値判定、既存ファイルが上書きされていないこと
+    assert result == 1
+    assert destination.read_bytes() == ORIGINAL_DATA
+    check_log(log, 1, "e.p.9001", "コピー先ファイルが存在し、上書きが許可されていません。")
+
+    # 【上書きtrue】実行
+    result, log = run(str(s3 / "sample.csv"), str(efs), "true")
+
+    # 戻り値判定、内容がS3と一致すること
+    assert result == 0
+    assert destination.read_bytes() == S3_DATA
+
+    log.assert_not_called()
+
+
+def test40(efs, monkeypatch):
+    # test40：ダウンロード途中で例外が発生した場合（新規）
+    # サービスが利用するS3クライアントで例外を発生させる。
+    invalid_client = Mock()
+    invalid_client.head_object.return_value = {}
+    invalid_client.download_file.side_effect = client_error("500", "GetObject", "Internal Server Error")
+    invalid_s3 = S3Path(invalid_client, S3_BUCKET, "test")
+    use_client(monkeypatch, invalid_client)
+
+    # 実行
+    result, log = run(str(invalid_s3 / "sample.csv"), str(efs / "new.csv"))
+
+    # 戻り値判定
+    assert result == -1
+
+    # コピー先ファイル、一時ファイルが残っていないか
+    assert not (efs / "new.csv").exists(), "コピー先にファイルが作成されない想定"
+    assert part_files(efs) == [], "一時ファイルが残らない想定"
+
+    # ログ判定
+    check_log(log, -1, "e.p.9001", "ClientError")
+    invalid_client.close.assert_called_once_with()
+
+
+def test41(efs, monkeypatch):
+    # test41：ダウンロード途中で例外が発生した場合（上書き）
+    destination = efs / "old.csv"
+    destination.write_bytes(ORIGINAL_DATA)
+
+    # サービスが利用するS3クライアントで例外を発生させる。
+    invalid_client = Mock()
+    invalid_client.head_object.return_value = {}
+    invalid_client.download_file.side_effect = client_error("500", "GetObject", "Internal Server Error")
+    use_client(monkeypatch, invalid_client)
+
+    # 実行
+    result, log = run("s3://test-bucket/test/sample.csv", str(destination), "true")
+
+    # 戻り値判定
+    assert result == -1
+
+    # 既存ファイルが壊れていないこと、一時ファイルが残っていないこと
+    assert destination.read_bytes() == ORIGINAL_DATA, "既存ファイルの内容が変わらない想定"
+    assert part_files(efs) == [], "一時ファイルが残らない想定"
+
+    # ログ判定
+    check_log(log, -1, "e.p.9001", "ClientError")
+    invalid_client.close.assert_called_once_with()
+
+
+def test42(s3, efs, monkeypatch):
+    # test42：ファイル指定で上書きfalse、処理中に別プロセスが同名ファイルを作成した場合
+    monkeypatch.setattr(service.os, "link", Mock(side_effect=FileExistsError))
+
+    # 実行
+    result, log = run(str(s3 / "sample.csv"), str(efs / "new.csv"), "false")
+
+    # 戻り値判定
+    assert result == 1
+
+    # コピー先ファイル、一時ファイルが残っていないこと
+    assert not (efs / "new.csv").exists(), "コピー先にファイルが作成されない想定"
+    assert part_files(efs) == []
+
+    # ログ判定
+    check_log(log, 1, "e.p.9001", "処理中に別プロセスがコピー先ファイルを作成しました。")
+
+
+def test43(s3, efs):
+    # test43：コピー元S3 URIの末尾が「/」なしでオブジェクトが存在しない場合（ファイル扱い）
+    # 入力情報定義：test/dir/ 配下のみにファイルがあり、test/dir というオブジェクトはない
+    (s3 / "dir" / "a.csv").put(b"A")
+
+    # 実行
+    result, log = run(str(s3 / "dir"), str(efs))
+
+    # 戻り値判定
+    assert result == 1
+
+    # フォルダ扱いでコピーされていないこと
+    assert not (efs / "a.csv").exists(), "コピー先にファイルが作成されない想定"
+    assert not (efs / "dir").exists(), "コピー先にファイルが作成されない想定"
+
+    # ログ判定
+    check_log(log, 1, "e.p.9001", "コピー元オブジェクトが存在しません。")
+
+
+# ======================================================================
+# 処理フローの網羅性（S3⇒EFS：フォルダ指定）
+# ======================================================================
+
+
+def test44(efs, s3):
+    # test44：フォルダ指定で、直下とサブフォルダ内のファイルがコピーされる場合
+    #           （コピー先は「コピー先ディレクトリ＋S3キー全体（prefixを含む）」）
+    # 入力情報定義：test/ 直下とサブフォルダにファイルを用意する
+    (s3 / "a.csv").put(b"A")
+    (s3 / "sub" / "b.csv").put(b"B")
+
+    # 実行
+    result, log = run(s3.folder, str(efs))
+
+    # 戻り値判定
+    assert result == 0
+
+    # 直下のファイルとサブフォルダ内のファイルが、prefix（test/）付きでコピーされていること
+    assert (efs / "test" / "a.csv").read_bytes() == b"A"
+    assert (efs / "test" / "sub" / "b.csv").read_bytes() == b"B"
+    assert (efs / "test" / "sample.csv").read_bytes() == S3_DATA
+
+    # 一時ファイルが残っていないこと
+    assert part_files(efs) == []
+
+    log.assert_not_called()
+
+
+def test45(s3, efs):
+    # test45：コピー元（S3）がバケット名のみで、コピー先がディレクトリの場合（※要確認）
+    # バケット直下をフォルダとして全件コピーする。
+    # 入力情報定義：バケット直下とtest/配下にファイルを用意する
+    (s3.root / "a.csv").put(b"A")
+
+    # 実行
+    result, log = run(str(s3.root), str(efs))
+
+    # 戻り値判定
+    assert result == 0
+
+    # バケット直下のファイルと、サブフォルダ内のファイルがコピーされていること
+    assert (efs / "a.csv").read_bytes() == b"A"
+    assert (efs / "test" / "sample.csv").read_bytes() == S3_DATA
+
+    log.assert_not_called()
+
+
+def test46(s3, efs):
+    # test46：コピー元（S3）のフォルダにオブジェクトがない場合・マーカーのみの場合
+    # 【オブジェクトなし】実行
+    result, log = run(f"{s3.root}/test-empty/", str(efs))
+
+    # 戻り値判定、ログ判定
+    assert result == 1
+    check_log(log, 1, "e.p.9001", "コピー元S3フォルダにファイルがありません。")
+
+    # 【マーカー（末尾「/」のキー）のみ】実行
+    s3.client.put_object(Bucket=S3_BUCKET, Key="test-marker/", Body=b"")
+    result, log = run(f"{s3.root}/test-marker/", str(efs))
+
+    # 戻り値判定、ログ判定
+    assert result == 1
+    check_log(log, 1, "e.p.9001", "コピー元S3フォルダにファイルがありません。")
+
+    # コピー先に何も作成されていないか
+    assert sorted(path.name for path in efs.iterdir()) == ["src.csv"]
+
+
+def test47(s3, efs):
+    # test47：フォルダ内に「/」で終わるマーカーオブジェクトがある場合（コピー対象外）
+    s3.client.put_object(Bucket=S3_BUCKET, Key="test/marker/", Body=b"")
+
+    # 実行
+    result, log = run(s3.folder, str(efs))
+
+    # 戻り値判定
+    assert result == 0
+
+    # ファイルはコピーされ、マーカーはコピーされていないこと
+    assert (efs / "test" / "sample.csv").read_bytes() == S3_DATA
+    assert not (efs / "test" / "marker").exists(), "マーカーはコピーされない想定"
+
+    log.assert_not_called()
+
+
+def test48(s3, efs):
+    # test48：類似するprefix（test/とtest2/）を取り違えない場合
+    s3.client.put_object(Bucket=S3_BUCKET, Key="test2/other.csv", Body=b"O")
+
+    # 実行
+    result, log = run(s3.folder, str(efs))
+
+    # 戻り値判定
+    assert result == 0
+
+    # test/ 配下だけがコピーされ、test2/ 配下はコピーされていないこと
+    assert (efs / "test" / "sample.csv").read_bytes() == S3_DATA
+    assert not (efs / "test2").exists(), "test2/配下はコピーされない想定"
+
+    log.assert_not_called()
+
+
+def test49(efs, monkeypatch):
+    # test49：オブジェクト一覧が複数ページの場合（S3⇒EFS）
+    def download_file(_bucket, key, temporary_name):
+        Path(temporary_name).write_bytes(key.encode())
+
+    # 2ページに分かれた一覧を返すS3クライアントを用意する
+    client = Mock()
+    client.download_file.side_effect = download_file
+    client.get_paginator.return_value.paginate.return_value = [
+        {"Contents": [{"Key": "test/a.csv"}]},
+        {"Contents": [{"Key": "test/b.csv"}]},
+    ]
+    use_client(monkeypatch, client)
+
+    # 実行
+    result, log = run("s3://test-bucket/test/", str(efs))
+
+    # 戻り値判定
+    assert result == 0
+
+    # 両ページのファイルがコピーされていること
+    assert (efs / "test" / "a.csv").read_bytes() == b"test/a.csv"
+    assert (efs / "test" / "b.csv").read_bytes() == b"test/b.csv"
+    log.assert_not_called()
+
+
+@pytest.mark.parametrize("flag", [None, "true", "false"])
+def test50(s3, efs, flag):
+    # test50：フォルダ指定、上書きオプション省略／true／false、コピー先が新規の場合
+    # 実行（コピー先は末尾「/」付きで指定）
+    result, log = run(s3.folder, f"{efs}/", *([flag] if flag else []))
+
+    # 戻り値判定、内容がS3と一致すること
+    assert result == 0
+    assert (efs / "test" / "sample.csv").read_bytes() == S3_DATA
+
+    log.assert_not_called()
+
+
+@pytest.mark.parametrize("flag", [None, "true"])
+def test51(s3, efs, flag):
+    # test51：フォルダ指定、上書きオプション省略／true、コピー先に同名ファイルがある場合
+    destination = efs / "test" / "sample.csv"
+    destination.parent.mkdir()
+    destination.write_bytes(ORIGINAL_DATA)
+
+    # 実行
+    result, log = run(s3.folder, str(efs), *([flag] if flag else []))
+
+    # 戻り値判定、内容がS3と一致すること（上書きされる）
+    assert result == 0
+    assert destination.read_bytes() == S3_DATA
+
+    log.assert_not_called()
+
+
+def test52(s3, efs):
+    # test52：フォルダ指定、上書きオプションfalse、一部のコピー先に同名ファイルがある場合（途中で処理を中断する）
+    # 入力情報定義：test/a.csv、test/sample.csv（コピー先に同名ファイルあり）、test/z.csv
+    (s3 / "a.csv").put(b"A")
+    (s3 / "z.csv").put(b"Z")
+    destination = efs / "test" / "sample.csv"
+    destination.parent.mkdir()
+    destination.write_bytes(ORIGINAL_DATA)
+
+    # 実行
+    result, log = run(s3.folder, str(efs), "false")
+
+    # 戻り値判定
+    assert result == 1
+
+    # 同名ファイルより前のファイルはコピー済み、同名ファイルは上書きされず、以降は処理されていないこと
+    assert (efs / "test" / "a.csv").read_bytes() == b"A"
+    assert destination.read_bytes() == ORIGINAL_DATA
+    assert not (efs / "test" / "z.csv").exists(), "以降のファイルは処理されない想定"
+
+    # ログ判定
+    check_log(log, 1, "e.p.9001", "コピー先ファイルが存在し、上書きが許可されていません。")
+
+
+def test53(s3, efs, monkeypatch):
+    # test53：フォルダ指定で、途中のファイルのダウンロードが失敗する場合（途中で処理を中断する）
+    # 入力情報定義：test/a.csv、test/b.csv（ダウンロード失敗）、test/sample.csv
+    (s3 / "a.csv").put(b"A")
+    (s3 / "b.csv").put(b"B")
+    use_client(monkeypatch, ProxyClient(s3.client, fail_download={"test/b.csv"}))
+
+    # 実行
+    result, log = run(s3.folder, str(efs))
+
+    # 戻り値判定
+    assert result == -1
+
+    # 失敗したファイルより前のファイルはコピー済み、失敗したファイル以降は処理されていないこと
+    assert (efs / "test" / "a.csv").read_bytes() == b"A"
+    assert not (efs / "test" / "b.csv").exists(), "失敗したファイルは作成されない想定"
+    assert not (efs / "test" / "sample.csv").exists(), "以降のファイルは処理されない想定"
+
+    # 一時ファイルが残っていないこと
+    assert part_files(efs) == []
+
+    # ログ判定
+    check_log(log, -1, "e.p.9001", "ClientError")
+
+
+def test54(s3, efs, monkeypatch):
+    # test54：フォルダ指定で上書きfalse、処理中に別プロセスが同名ファイルを作成した場合
+    monkeypatch.setattr(service.os, "link", Mock(side_effect=FileExistsError))
+
+    # 実行
+    result, log = run(s3.folder, str(efs), "false")
+
+    # 戻り値判定
+    assert result == 1
+
+    # コピー先ファイル、一時ファイルが残っていないこと
+    assert not (efs / "test" / "sample.csv").exists(), "コピー先にファイルが作成されない想定"
+    assert part_files(efs) == []
+
+    # ログ判定
+    check_log(log, 1, "e.p.9001", "処理中に別プロセスがコピー先ファイルを作成しました。")
+
+
+@NOT_ROOT
+def test55(s3, efs):
+    # test55：フォルダ指定で、コピー先のサブフォルダに書込権限がない場合
+    # 入力情報定義：test/sub/b.csv を用意し、コピー先のサブフォルダを読み取り専用にする
+    (s3 / "sub" / "b.csv").put(b"B")
+    sub = efs / "test" / "sub"
+    sub.mkdir(parents=True)
+    sub.chmod(0o555)  # 読み取り専用にする
+    try:
+        # 実行
+        result, log = run(s3.folder, str(efs))
+
+        # 戻り値判定
+        assert result == -1
+
+        # サブフォルダにファイルが作成されていないこと
+        assert not (sub / "b.csv").exists(), "コピー先にファイルが作成されない想定"
+
+        # ログ判定
+        check_log(log, -1, "e.p.9001", "PermissionError")
+    finally:
+        sub.chmod(0o755)  # 後始末のため権限を戻す
+
+
+# ======================================================================
+# 処理フローの網羅性（EFS⇒S3）
+# ======================================================================
+
+
+def test56(efs, s3):
+    # test56：EFSの親ディレクトリは存在するが、コピー元ファイルが存在しない場合
+    # 実行
+    result, log = run(str(efs / "missing-file.csv"), str(s3 / "up.csv"))
+
+    # 戻り値判定
+    assert result == 1
+
+    # S3にコピー先オブジェクトが作成されていないこと
+    assert not (s3 / "up.csv").exists(), "コピー先オブジェクトが作成されない想定"
+
+    # ログ判定
+    check_log(log, 1, "e.p.9001", "コピー元ファイルが存在しません。")
+
+
+def test57(efs, s3):
+    # test57：EFSの親ディレクトリが存在しない場合
+    # 実行
+    result, log = run(str(efs / "nodir" / "src.csv"), str(s3 / "up.csv"))
+
+    # 戻り値判定
+    assert result == 1
+
+    # S3にコピー先オブジェクトが作成されていないこと
+    assert not (s3 / "up.csv").exists(), "コピー先オブジェクトが作成されない想定"
+
+    # ログ判定
+    check_log(log, 1, "e.p.9001", "コピー元ファイルが存在しません。")
+
+
+def test58(s3, efs, monkeypatch):
+    # test58：コピー元（EFS）のファイルが、親フォルダの再読み込み後に見えるようになる場合（EFSのキャッシュ）
+    source = efs / "late.csv"
+    real_scandir = os.scandir
+
+    def scandir(path):
+        source.write_bytes(b"LATE")      # 再読み込み時点でファイルが現れる
+        return real_scandir(path)
+
+    monkeypatch.setattr(service.os, "scandir", scandir)
+
+    # 実行
+    result, log = run(str(source), s3.folder.replace("test/", "test/late.csv"))
+
+    # 戻り値判定
+    assert result == 0
+
+    # S3にアップロードされていること
+    assert (s3 / "late.csv").read() == b"LATE"
+    log.assert_not_called()
+
+
+def test59(s3, efs):
+    # test59：コピー元（EFS）のフォルダにファイルがない場合（空フォルダ／サブフォルダのみ）
+    # 入力情報定義：空のフォルダ、サブフォルダのみ（ファイルなし）のフォルダ
+    empty = efs / "empty"
+    empty.mkdir()
+    sub_only = efs / "sub_only"
+    (sub_only / "sub").mkdir(parents=True)
+
+    for folder in (empty, sub_only):
+        # 実行
+        result, log = run(str(folder), s3.folder)
+
+        # 戻り値判定
+        assert result == 1
+
+        # S3にオブジェクトが作成されていないこと
+        assert not (s3 / "src.csv").exists(), "コピー先オブジェクトが作成されない想定"
+
+        # ログ判定
+        check_log(log, 1, "e.p.9001", "コピー元フォルダにファイルがありません。")
+
+
+def test60(s3, efs, monkeypatch):
+    # test60：フォルダ指定で、アップロード直前にコピー元ファイルが存在しなくなった場合
+    # 入力情報定義：src.csv は一覧作成時には存在し、アップロード直前の確認では存在しない状態にする
+    real_is_file = Path.is_file
+    seen = set()
+
+    def is_file(self, *args, **kwargs):
+        if self.name == "src.csv":
+            if self in seen:
+                return False
+            seen.add(self)
+        return real_is_file(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "is_file", is_file)
+
+    # 実行
+    result, log = run(str(efs), s3.folder)
+
+    # 戻り値判定
+    assert result == 1
+
+    # S3にオブジェクトが作成されていないこと
+    assert not (s3 / "src.csv").exists(), "コピー先オブジェクトが作成されない想定"
+
+    # ログ判定
+    check_log(log, 1, "e.p.9001", "コピー元ファイルが存在しません。")
+
+
+@NOT_ROOT
+def test61(s3, efs):
+    # test61：コピー元ファイルに読込権限がない場合（ファイル／フォルダ）
+    source = efs / "a.csv"
+    source.write_bytes(b"A")
+    source.chmod(0o000)  # 読み取りできないようにする
+    try:
+        # 【ファイル】実行
+        result, log = run(str(source), str(s3 / "up.csv"))
+
+        # 戻り値判定
+        assert result == -1
+
+        # S3にオブジェクトが作成されていないこと
+        assert not (s3 / "up.csv").exists(), "コピー先オブジェクトが作成されない想定"
+
+        # ログ判定
+        check_log(log, -1, "e.p.9001", "コピー元ファイルを読み込めません。")
+
+        # 【フォルダ】実行（a.csv が最初に処理され、読み込めないため中断する）
+        result, log = run(str(efs), s3.folder)
+
+        # 戻り値判定
+        assert result == -1
+
+        # S3にオブジェクトが作成されていないこと
+        assert not (s3 / "a.csv").exists(), "コピー先オブジェクトが作成されない想定"
+        assert not (s3 / "src.csv").exists(), "以降のファイルは処理されない想定"
+
+        # ログ判定
+        check_log(log, -1, "e.p.9001", "コピー元ファイルを読み込めません。")
+    finally:
+        source.chmod(0o644)  # 後始末のため権限を戻す
+
+
+def test62(efs, s3):
+    # test62：コピー先（S3）のバケットが存在しない場合（ファイル／フォルダ）
+    destination = s3.with_bucket("no-bucket")
+
+    # 【ファイル】実行
+    result, log = run(str(efs / "src.csv"), str(destination / "up.csv"), "false")
+
+    # 戻り値判定
+    assert result == 1
+
+    # 存在しないバケットにオブジェクトが作成されていないこと
+    assert not (destination / "up.csv").exists(), "コピー先オブジェクトが作成されない想定"
+
+    # ログにはコピー先バケットが存在しないエラーが出ること
+    check_log(log, 1, "e.p.9001", "コピー先バケットが存在しません。")
+
+    # 【フォルダ：上書きfalse（重複確認の一覧取得でNoSuchBucket）】実行
+    result, log = run(str(efs), destination.folder, "false")
+    assert result == 1
+    check_log(log, 1, "e.p.9001", "コピー先バケットが存在しません。")
+
+    # 【フォルダ：上書きtrue（アップロードでNoSuchBucket）】実行
+    result, log = run(str(efs), destination.folder)
+    assert result == 1
+    check_log(log, 1, "e.p.9001", "コピー先バケットが存在しません。")
+
+
+@pytest.mark.parametrize("error_code", ["403", "500"])
+def test63(monkeypatch, efs, error_code):
+    # test63：コピー先S3の存在確認(HeadObject)で403/500エラーが発生した場合
+    client = Mock()
+    client.head_object.side_effect = client_error(error_code)
+    use_client(monkeypatch, client)
+
+    # 実行
+    result, log = run(str(efs / "src.csv"), f"s3://{S3_BUCKET}/new.csv", "false")
+
+    # 戻り値判定
+    assert result == -1
+
+    # アップロードが試みられていないこと
+    client.upload_file.assert_not_called()
+
+    # ログ判定
+    check_log_code(log, -1, "e.p.9001")
+    client.close.assert_called_once_with()
+
+
+def test64(efs, monkeypatch):
+    # test64：コピー先S3へのアップロード中に例外が発生した場合
+    invalid_client = Mock()
+    invalid_client.upload_file.side_effect = client_error("500", "PutObject", "Internal Server Error")
+    use_client(monkeypatch, invalid_client)
+
+    # 実行
+    result, log = run(str(efs / "src.csv"), f"s3://{S3_BUCKET}/new.csv")
+
+    # 戻り値判定
+    assert result == -1
+
+    # S3へのアップロードが試みられたこと
+    invalid_client.upload_file.assert_called_once_with(
+        str(efs / "src.csv"), S3_BUCKET, "new.csv"
+    )
+
+    # ログ判定
+    check_log_code(log, -1, "e.p.9001")
+    invalid_client.close.assert_called_once_with()
+
+
+@pytest.mark.parametrize("cause_code", ["500", None])
+def test65(efs, monkeypatch, cause_code):
+    # test65：アップロードがNoSuchBucket以外のS3UploadFailedErrorで失敗する場合（原因がClientError／それ以外）
+    client = Mock()
+    client.upload_file.side_effect = upload_failed(cause_code)
+    use_client(monkeypatch, client)
+
+    # 実行
+    result, log = run(str(efs / "src.csv"), f"s3://{S3_BUCKET}/new.csv")
+
+    # 戻り値判定
+    assert result == -1
+
+    # ログ判定
+    check_log_code(log, -1, "e.p.9001")
+    client.close.assert_called_once_with()
+
+
+def test66(s3, efs):
+    # test66：コピー先（S3）がバケット名と「/」のみの場合（ファイル／フォルダ）
+    # 【ファイル】実行
+    result, log = run(str(efs / "src.csv"), f"{s3.root}/")
+
+    # 戻り値判定、EFSのファイル名がオブジェクトキーになっていること
+    assert result == 0
+    assert (s3.root / "src.csv").read() == ORIGINAL_DATA
+    log.assert_not_called()
+
+    # 【フォルダ】入力情報定義：サブフォルダにファイルを用意する
+    (efs / "sub").mkdir()
+    (efs / "sub" / "b.csv").write_bytes(b"B")
+
+    # 実行
+    result, log = run(str(efs), f"{s3.root}/")
+
+    # 戻り値判定、相対パスがオブジェクトキーになっていること
+    assert result == 0
+    assert (s3.root / "sub" / "b.csv").read() == b"B"
+    log.assert_not_called()
+
+
+@pytest.mark.parametrize("flag", [None, "true", "false"])
+def test67(efs, s3, flag):
+    # test67：コピー先S3を指定、上書きオプション省略／true／false、コピー先が新規の場合（ファイル／フォルダ）
+    extra = [flag] if flag else []
+
+    # 【ファイル】実行
+    result, log = run(str(efs / "src.csv"), str(s3 / "new.csv"), *extra)
+
+    # 戻り値判定、内容がEFSと一致すること
+    assert result == 0
+    assert (s3 / "new.csv").read() == ORIGINAL_DATA
+
+    # 【フォルダ】実行
+    result, log = run(f"{efs}/", f"{s3}/up/", *extra)
+
+    # 戻り値判定、内容がEFSと一致すること
+    assert result == 0
+    assert (s3 / "up" / "src.csv").read() == ORIGINAL_DATA
+
+    log.assert_not_called()
+
+
+@pytest.mark.parametrize("flag", [None, "true"])
+def test68(efs, s3, flag):
+    # test68：コピー先S3を指定、上書きオプション省略／true、コピー先に同名ファイルがある場合（ファイル／フォルダ）
+    extra = [flag] if flag else []
+
+    # 【ファイル】実行
+    result, log = run(str(efs / "src.csv"), str(s3 / "sample.csv"), *extra)
+
+    # 戻り値判定、内容がEFSと一致すること（上書きされる）
+    assert result == 0
+    assert (s3 / "sample.csv").read() == ORIGINAL_DATA
+
+    # 【フォルダ】同名オブジェクトを用意して実行
+    (s3 / "src.csv").put(S3_DATA)
+    result, log = run(f"{efs}/", s3.folder, *extra)
+
+    # 戻り値判定、内容がEFSと一致すること（上書きされる）
+    assert result == 0
+    assert (s3 / "src.csv").read() == ORIGINAL_DATA
+
+    log.assert_not_called()
+
+
+def test69(efs, s3):
+    # test69：コピー元にEFS、コピー先にS3ファイルを指定、上書きオプションfalse、コピー先に同名ファイルがある場合
+    # 【ファイル】実行
+    result, log = run(str(efs / "src.csv"), str(s3 / "sample.csv"), "false")
+
+    # 戻り値判定
+    assert result == 1
+
+    # S3のオブジェクトが上書きされていないこと
+    assert (s3 / "sample.csv").read() == S3_DATA
+    check_log(log, 1, "e.p.9001", "コピー先オブジェクトが存在し、上書きが許可されていません。")
+
+    # 【フォルダ】1件でも同名オブジェクトがあれば、1件もアップロードされない
+    (s3 / "src.csv").put(S3_DATA)
+    (efs / "a.csv").write_bytes(b"A")
+    result, log = run(f"{efs}/", s3.folder, "false")
+
+    # 戻り値判定
+    assert result == 1
+
+    # 既存オブジェクトが上書きされず、他のファイルもアップロードされていないこと
+    assert (s3 / "src.csv").read() == S3_DATA
+    assert not (s3 / "a.csv").exists(), "他のファイルもアップロードされない想定"
+    check_log(log, 1, "e.p.9001", "コピー先オブジェクトが存在し、上書きが許可されていません。")
+
+
+@pytest.mark.parametrize("error_code", ["404", "NoSuchKey", "NotFound", "NoSuchBucket"])
+def test70(efs, monkeypatch, error_code):
+    # test70：コピー先S3のHeadObjectが未存在を示すエラーを返す場合
+    not_found_client = Mock()
+    not_found_client.head_object.side_effect = client_error(error_code)
+    destination = f"s3://{S3_BUCKET}/new.csv"
+    use_client(monkeypatch, not_found_client)
+
+    # 実行
+    result, log = run(str(efs / "src.csv"), destination, "false")
+
+    # 戻り値判定
+    assert result == 0
+
+    # 未存在として扱われ、アップロードされたこと
+    not_found_client.upload_file.assert_called_once_with(
+        str(efs / "src.csv"), S3_BUCKET, "new.csv"
+    )
+    not_found_client.close.assert_called_once_with()
+    log.assert_not_called()
+
+
+def test71(efs, s3):
+    # test71：コピー元（EFS）がディレクトリの場合（直下とサブフォルダのファイル）
+    # 入力情報定義：EFSのサブフォルダにファイルを用意する
+    (efs / "sub").mkdir()
+    (efs / "sub" / "b.csv").write_bytes(b"B")
+
+    # 実行（末尾「/」付きで指定）
+    result, log = run(f"{efs}/", s3.folder)
+
+    # 戻り値判定
+    assert result == 0
+
+    # 直下のファイルとサブフォルダ内のファイルがキー(相対パス)付きでアップロードされていること
+    assert (s3 / "src.csv").read() == ORIGINAL_DATA
+    assert (s3 / "sub" / "b.csv").read() == b"B"
+
+    log.assert_not_called()
+
+
+def test72(efs, monkeypatch):
+    # test72：上書きfalseの重複確認で、オブジェクト一覧が複数ページの場合（EFS⇒S3）
+    # 入力情報定義：コピー元フォルダにファイルを用意し、2ページ目に同名オブジェクトがある一覧を返すS3クライアントを用意する
+    source_dir = efs / "up"
+    source_dir.mkdir()
+    (source_dir / "a.csv").write_bytes(b"A")
+    client = Mock()
+    client.get_paginator.return_value.paginate.return_value = [
+        {"Contents": [{"Key": "test/zzz.csv"}]},
+        {"Contents": [{"Key": "test/a.csv"}]},
+    ]
+    use_client(monkeypatch, client)
+
+    # 実行
+    result, log = run(str(source_dir), "s3://test-bucket/test/", "false")
+
+    # 戻り値判定
+    assert result == 1
+
+    # アップロードされていないこと
+    client.upload_file.assert_not_called()
+    check_log(log, 1, "e.p.9001", "コピー先オブジェクトが存在し、上書きが許可されていません。")
+
+
+def test73(efs, monkeypatch):
+    # test73：EFS⇒S3のフォルダ指定で上書きfalse、コピー先S3の存在確認(ListObjectsV2)で403が発生した場合
+    client = Mock()
+    client.get_paginator.return_value.paginate.side_effect = client_error("403", "ListObjectsV2")
+    use_client(monkeypatch, client)
+
+    # 実行
+    result, log = run(str(efs), f"s3://{S3_BUCKET}/test/", "false")
+
+    # 戻り値判定
+    assert result == -1
+
+    # アップロードが試みられていないこと
+    client.upload_file.assert_not_called()
+
+    # ログ判定
+    check_log(log, -1, "e.p.9001", "403")
+    client.close.assert_called_once_with()
+
+
+def test74(s3, efs, monkeypatch):
+    # test74：フォルダ指定で、途中のファイルのアップロードが失敗する場合（途中で処理を中断する）
+    # 入力情報定義：a.csv（アップロード失敗）、src.csv
+    (efs / "a.csv").write_bytes(b"A")
+    use_client(monkeypatch, ProxyClient(s3.client, fail_upload={"test/a.csv"}))
+
+    # 実行
+    result, log = run(str(efs), s3.folder)
+
+    # 戻り値判定
+    assert result == -1
+
+    # 失敗したファイル、以降のファイルがアップロードされていないこと
+    assert not (s3 / "a.csv").exists(), "失敗したオブジェクトは作成されない想定"
+    assert not (s3 / "src.csv").exists(), "以降のファイルは処理されない想定"
+
+    # ログ判定
+    check_log_code(log, -1, "e.p.9001")
+
+
+def test75(efs, s3, monkeypatch):
+    # test75：フォルダ指定で、アップロードがNoSuchBucket以外のS3UploadFailedErrorで失敗する場合（途中で処理を中断する）
+    (efs / "a.csv").write_bytes(b"A")
+    client = Mock()
+    client.upload_file.side_effect = [upload_failed("500"), upload_failed()]
+    use_client(monkeypatch, client)
+
+    # 実行
+    result, log = run(str(efs), s3.folder)
+
+    # 戻り値判定
+    assert result == -1
+
+    # 最初のファイルで失敗した時点で中断し、2件目のアップロードは試みられないこと
+    assert client.upload_file.call_count == 1
+
+    # ログ判定
+    check_log_code(log, -1, "e.p.9001")
+    client.close.assert_called_once_with()
+
+
+# ======================================================================
+# 処理フローの網羅性（共通処理：S3クライアント、予期しない例外）
+# ======================================================================
+
+
+def test76(efs, monkeypatch):
+    # test76：S3クライアントが処理成功時・失敗時ともにcloseされる場合（S3⇒EFS、EFS⇒S3）
+    def download_file(_bucket, _key, temporary_name):
+        Path(temporary_name).write_bytes(S3_DATA)
+
+    # 【S3⇒EFS 成功】
+    client = Mock()
+    client.head_object.return_value = {}
+    client.download_file.side_effect = download_file
+    use_client(monkeypatch, client)
+    assert run("s3://test-bucket/test/sample.csv", str(efs / "new.csv"))[0] == 0
+    client.close.assert_called_once_with()
+
+    # 【S3⇒EFS 失敗】
+    client = Mock()
+    client.head_object.side_effect = client_error("403")
+    use_client(monkeypatch, client)
+    assert run("s3://test-bucket/test/sample.csv", str(efs / "new2.csv"))[0] == -1
+    client.close.assert_called_once_with()
+
+    # 【EFS⇒S3 成功】
+    client = Mock()
+    use_client(monkeypatch, client)
+    assert run(str(efs / "src.csv"), "s3://test-bucket/test/up.csv")[0] == 0
+    client.close.assert_called_once_with()
+
+    # 【EFS⇒S3 失敗】
+    client = Mock()
+    client.upload_file.side_effect = S3UploadFailedError("upload failed")
+    use_client(monkeypatch, client)
+    assert run(str(efs / "src.csv"), "s3://test-bucket/test/up.csv")[0] == -1
+    client.close.assert_called_once_with()
+
+
+def test77(monkeypatch):
+    # test77：S3_ENDPOINT_URLが設定されている／未設定の場合
+    # 設定あり：指定先に接続するクライアントが作成される
+    monkeypatch.setenv("S3_ENDPOINT_URL", "http://localhost:9999")
+    assert service.create_s3_client().meta.endpoint_url == "http://localhost:9999"
+
+    # 未設定：標準のAWS接続先になる
+    monkeypatch.delenv("S3_ENDPOINT_URL")
+    endpoint_url = service.create_s3_client().meta.endpoint_url
+    assert endpoint_url.startswith("https://s3.") and "ap-northeast-1" in endpoint_url
+
+
+def test78():
+    # test78：S3クライアントのリージョン・リトライ設定
+    client = service.create_s3_client()
+
+    # リージョン、リトライ設定が反映されていること
+    assert client.meta.region_name == "ap-northeast-1"
+    assert client.meta.config.retries["mode"] == "standard"
+
+
+def test79(efs, monkeypatch):
+    # test79：予期しない例外が発生した場合
+    def raise_error():
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(service, "create_s3_client", raise_error)
+
+    # 実行
+    result, log = run("s3://test-bucket/test/sample.csv", str(efs / "new.csv"))
+
+    # 戻り値判定
+    assert result == -1
+
+    # ログ判定
+    check_log(log, -1, "e.p.9001", "RuntimeError")
