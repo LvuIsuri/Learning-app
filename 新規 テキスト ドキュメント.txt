@@ -32,11 +32,9 @@ def split_s3_uri(
     # 最初の「/」より前をバケット名、後ろをオブジェクトキーとして扱う。
     bucket, _, key = uri[len(S3_PREFIX):].partition("/")
 
-    if not bucket or (not key and not allow_empty_key):
-        raise ValueError(f"{label}にバケットまたはキーがありません: {uri}")
-
+    if not bucket:
+        raise ValueError("バケットがありません")
     return bucket, key
-
 
 def parse_over_write_flg(value: str) -> bool:
     # コマンドラインの上書き指定をbool値に変換する。
@@ -111,7 +109,7 @@ class ApCopyFileS3EfsService(appBase.AppBaseClass):
         #     -1: EFS書込、S3接続、権限、ダウンロードなどの例外。
         try:
             # コピー元URIを検証し、S3 APIで使うバケット名とキーを取得する。
-            bucket, key = split_s3_uri(file, "source", allow_empty_key=True)
+            bucket, key = split_s3_uri(file)
 
         except ValueError:
             self.error_log(self.location(), 1, "コピー元S3 URIが不正です。" )
@@ -311,7 +309,7 @@ class ApCopyFileS3EfsService(appBase.AppBaseClass):
                     return 1
             self.error_log(self.location(), -1,"S3へのアップロードに失敗しました。",)
             return -1
-        except Exception as exc:
+        except Exception:
             self.error_log(self.location(), -1,"S3へのアップロードに失敗しました。",)
             return -1
         return 0
@@ -347,14 +345,15 @@ class ApCopyFileS3EfsService(appBase.AppBaseClass):
                 return 1
             is_directory = False
         else:
+            #コピー元パスがフィルパス場合
             is_directory = False
 
         try:
             # コピー先S3 URIからバケットとキーを取得し、ファイル/フォルダ用の指定を検証する。
-            bucket, key = split_s3_uri(file_path, "destination", allow_empty_key=True)
+            bucket, key = split_s3_uri(file_path)
             # フォルダコピーでは、コピー先キーをprefixとして扱うため「/」終端を要求する。
             if is_directory and key and not key.endswith("/"):
-                raise ValueError(f"フォルダコピー先のprefixは「/」で終わる必要があります: {file_path}")
+                raise ValueError("フォルダコピー先のprefixは「/」で終わる必要があります")
             # バケット直下へのファイルコピーでは、コピー元ファイル名をS3キーにする。
             if not key and not is_directory:
                 key = source_path.name
@@ -365,30 +364,6 @@ class ApCopyFileS3EfsService(appBase.AppBaseClass):
         s3 = create_s3_client()
         try:
             if is_directory:
-                destination_keys = {
-                    f"{key}{source_file.relative_to(source_path).as_posix()}"
-                    for source_file in source_files
-                }
-
-                if not over_write:
-                    try:
-                        paginator = s3.get_paginator("list_objects_v2")
-                        existing_keys = {
-                            obj["Key"]
-                            for page in paginator.paginate(Bucket=bucket, Prefix=key)
-                            for obj in page.get("Contents", [])
-                        }
-                    except ClientError as exc:
-                        self.error_log(self.location(), -1, str(exc))
-                        return -1
-
-                    if destination_keys & existing_keys:
-                        self.error_log(
-                            self.location(),
-                            1,
-                            "コピー先オブジェクトが存在し、上書きが許可されていません。",
-                        )
-                        return 1
 
                 # 各ファイルを共通アップロード処理へ渡し、最初のエラーで終了する。
                 for source_file in source_files:
