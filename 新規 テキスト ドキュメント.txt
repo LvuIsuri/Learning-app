@@ -10,12 +10,16 @@ from botocore.exceptions import ClientError
 
 from ..common import appBase
 
+# S3 URIの先頭文字列。コピー元・コピー先がS3かどうかの判定と、URIの切り出しに使用する。
 S3_PREFIX = "s3://"
+# 指定できないワイルドカード文字。コピー元・コピー先のどちらにも指定できない。
 WILDCARD_CHARS = ("*", "?")
 # HeadObjectで「オブジェクトまたはバケットなし」と判定するエラーコード。
 NOT_FOUND_CODES = ("404", "NoSuchKey", "NotFound", "NoSuchBucket")
+# S3クライアントのリージョン（固定）。
 REGION = "ap-northeast-1"
 
+# S3クライアントのリトライ設定。standardモードは、一時的なエラーが発生した場合に自動で再試行する。
 S3_RETRY_CONFIG = Config(
     retries={
         "mode": "standard",     
@@ -30,8 +34,12 @@ def split_s3_uri(
 ):
     # S3 URIからバケット名とオブジェクトキーを取得する。
     # 最初の「/」より前をバケット名、後ろをオブジェクトキーとして扱う。
+    # 例）s3://bucket/dir/a.csv → バケット名=「bucket」、キー=「dir/a.csv」
+    # 例）s3://bucket → バケット名=「bucket」、キー=「」（キーなし＝バケット全体）
     bucket, _, key = uri[len(S3_PREFIX):].partition("/")
 
+    # バケット名がない場合（例：s3:///dir/a.csv）は、不正なURIとして例外を送出する。
+    # キーが空の場合は、バケット全体を指定したものとして扱う（エラーにしない）。
     if not bucket:
         raise ValueError("バケットがありません")
     return bucket, key
@@ -41,16 +49,20 @@ def parse_over_write_flg(value: str) -> bool:
     # 大文字・小文字と前後の空白を許容してから値を判定する。
     normalized = value.strip().lower()
 
+    # 「true」の場合は上書きあり、「false」の場合は上書きなしとする。
     if normalized == "true":
         return True
     if normalized == "false":
         return False
 
+    # true/false以外の値は不正として例外を送出する。（呼び出し元で引数エラーとして戻り値1にする）
     raise ValueError("上書きオプションは true または false を指定してください")
 
 
 def has_parent_reference(path: str) -> bool:
     # パスを「/」で分割し、「..」が含まれるか判定する.
+    # 「/」で区切った各要素のうち、「..」と完全に一致するものがあるかを判定する。
+    # 例）/a/../b → True、/a/..b → False（「..」を含むだけの名前は対象外）
     return ".." in path.split("/")
 
 
@@ -59,11 +71,14 @@ def create_s3_client():
     # S3_ENDPOINT_URLが設定されていればFlociなどの指定先を使う。
     # 本番の時は、S3_ENDPOINT_URLを未設定としてboto3の標準AWS認証情報チェーンを利用する。
 
+    # 環境変数S3_ENDPOINT_URLの値を取得する。（未設定の場合はNone）
     endpoint_url = os.environ.get("S3_ENDPOINT_URL")
+    # 接続先が指定されている場合（試験環境など）は、そのURLに接続するクライアントを作成する。
     if endpoint_url:
         return boto3.Session(region_name=REGION).client(
             "s3", endpoint_url=endpoint_url, config=S3_RETRY_CONFIG
         )
+    # 接続先が未指定の場合（本番環境）は、AWSの標準の接続先に接続するクライアントを作成する。
     return boto3.Session(region_name=REGION).client(
         "s3", config=S3_RETRY_CONFIG
     )
@@ -73,12 +88,17 @@ def s3_exists(s3, bucket: str, key: str) -> bool:
     # オブジェクトまたはバケットがない場合はFalseを返す。
     # AccessDeniedや接続エラーなど、存在確認以外の失敗は呼び出し元へ送出する。
     try:
+        # オブジェクトのメタ情報だけを取得して存在を確認する。（本体はダウンロードしない）正常に取得できれば、オブジェクトは存在する。
         s3.head_object(Bucket=bucket, Key=key)
     except ClientError as exc:
+        # S3のエラー内容から、エラーコードを取り出す。
         code = str(exc.response.get("Error", {}).get("Code", ""))
+        # 「存在しない」を示すエラーコードの場合は、オブジェクトは存在しないものとしてFalseを返す。
         if code in NOT_FOUND_CODES:
             return False
+        # 権限なし（403）や接続エラーなど、上記以外のエラーは、存在確認の失敗として呼び出し元へ送出する。
         raise
+    # 例外が発生しなかった場合は、オブジェクトが存在する。
     return True
 
 
@@ -87,9 +107,12 @@ class ApCopyFileS3EfsService(appBase.AppBaseClass):
     # コピー処理を行う。
 
     def __init__(self, argv):
+        # コピー元、コピー先、上書きオプションの引数を保持する。
         self.argv = argv
+        # ログに出力するため、引数を「半角スペース」区切りの1つの文字列にする。
         self.request = " ".join(argv)
 
+        # ログのキー情報として、リクエスト内容（引数）を設定する。
         key_info = ' "' + self.request + '" '
         super().__init__(__name__, key_info)
 
@@ -111,48 +134,69 @@ class ApCopyFileS3EfsService(appBase.AppBaseClass):
             # コピー元URIを検証し、S3 APIで使うバケット名とキーを取得する。
             bucket, key = split_s3_uri(file)
 
+        # バケット名がない場合は、コピー元S3 URIが不正としてエラー（戻り値1）にする。
         except ValueError:
             self.error_log(self.location(), 1, "コピー元S3 URIが不正です。" )
             return 1
         
         # フォルダコピーではコピー先ディレクトリ自体が必要。
+        # コピー先パス。（フォルダ指定の場合はコピー先ディレクトリ、ファイル指定の場合はコピー先ファイルのパスまたはディレクトリ）
         destination = Path(file_path)
+        # キーが空（バケット全体）、または「/」で終わる場合はフォルダ指定、それ以外はファイル指定とする。
         is_directory = not key or key.endswith("/")
+        # フォルダ指定の場合、コピー先は存在するディレクトリである必要がある。存在しない場合は、エラー（戻り値1）にする。
         if is_directory and not destination.is_dir():
             self.error_log(self.location(), 1, "コピー先ディレクトリが存在しません。" )
             return 1
+        # 実際にファイルを書き込むディレクトリ（destination_root）を決める。
+        # コピー先が既存のディレクトリの場合はそのディレクトリ、そうでない場合（ファイルのパス指定）はその親ディレクトリとする。
         if destination.is_dir():
             destination_root = destination
         else:
             destination_root = destination.parent
 
+        # 書き込み先ディレクトリが存在しない場合は、エラー（戻り値1）にする。（ファイル指定でコピー先の親ディレクトリがない場合など）
         if not destination_root.is_dir():
             self.error_log(self.location(), 1, "コピー先ディレクトリが存在しません。" )
             return 1
+        # 書き込み先ディレクトリに、書込（W）と、ディレクトリ内の操作（X）の権限がない場合は、エラー（戻り値-1）にする。
         if not os.access(destination_root, os.W_OK | os.X_OK):
             self.error_log(self.location(), -1, "コピー先ディレクトリに書き込めません。" )
             return -1
          
+        # S3クライアントを作成する。（以降、処理終了時には必ずclose()する）
         s3 = create_s3_client()   
         # bucketもしくはフォルダがコピー対象か/でチェックする
+        # 【フォルダ指定の場合】指定したフォルダ配下のすべてのファイルをコピーする。
         if is_directory:
             try:
+                # コピー対象のS3オブジェクトキーを格納するリスト。
                 keys = []
+                # 一覧取得は1回で最大1000件のため、ページ単位で順に取得する。（paginator）
                 paginator = s3.get_paginator("list_objects_v2")
                 try:
+                    # 指定したバケットとprefix（フォルダ）配下のオブジェクトを、ページ単位で取得する。
                     for page in paginator.paginate(Bucket=bucket, Prefix=key):
+                        # 各ページのオブジェクトのキーをkeysに追加する。
+                        # 「/」で終わるキー（フォルダを表すマーカー）はファイルではないため除外する。
+                        # オブジェクトがないページには「Contents」がないため、空のリストとして扱う。
                         keys.extend(
                             obj["Key"]
                             for obj in page.get("Contents", [])
                             if not obj["Key"].endswith("/")
                         )
+                # 一覧取得でエラーが発生した場合の処理。
                 except ClientError as exc:
+                    # S3のエラー内容から、エラーコードを取り出す。
                     code = str(exc.response.get("Error", {}).get("Code", ""))
+                    # 「存在しない」を示すエラーコード（バケットなしなど）の場合は、コピー元フォルダなしとしてエラー（戻り値1）にする。
                     if code in NOT_FOUND_CODES:
                         self.error_log(self.location(), 1, "コピー元S3フォルダが存在しません。")
                         return 1
+                    # 権限なしなど、上記以外のエラーは例外として送出する。（do_copyで戻り値-1になる）
                     raise
 
+                # コピー対象のファイルが1件もない場合（フォルダが存在しない、またはマーカーのみ）は、エラー（戻り値1）にする。
                 if not keys:
                     self.error_log(self.location(), 1, "コピー元S3フォルダにファイルがありません。")
                     return 1
@@ -161,16 +205,23 @@ class ApCopyFileS3EfsService(appBase.AppBaseClass):
                 for object_key in keys:
                     #フルパスを作成する
                     # 取得したキーが/で始まる場合があるため、キーがフルパスであることを確認する。
+                    # キーが不正（先頭が「/」、または「//」「.」「..」を含む）な場合は、意図しない場所に書き込まれる恐れがあるため、エラー（戻り値1）にする。
+                    # 不正なキーより前のファイルはコピー済みで、以降のファイルは処理しない。
                     if self.has_invalid_s3_key(object_key):
                         self.error_log(self.location(), 1, "コピー元S3キーが不正です。")
                         return 1
+                    # コピー先ディレクトリ配下に、S3キー（prefixを含む）のパスでコピー先のフルパスを作成する。
+                    # 例）コピー先=/efs/out、キー=test/sub/a.csv → /efs/out/test/sub/a.csv
                     full_path = destination_root / object_key
 
 
+                    # 1ファイル分のダウンロード処理を行う。
                     result = self.download_s3_file_to_efs(s3,bucket, object_key, full_path,over_write)
+                    # 戻り値が0以外の場合は、エラー（1または-1）が発生しているため、処理を中断してその戻り値を返す。（これより前に処理したファイルはコピー済みのまま残る）
                     if result != 0:
                         # エラーの場合、エラーヵ所でログを出力しているのでここではログを出力しない
                         return result   
+            # 正常終了・エラーのいずれの場合も、S3クライアントを閉じる。
             finally:
                 s3.close()
             # 正常終了のため、0を返却する
@@ -178,17 +229,26 @@ class ApCopyFileS3EfsService(appBase.AppBaseClass):
 
         try:
             # コピー元がファイル指定の場合
+            # コピー元S3キーが不正（先頭が「/」、または「//」「.」「..」を含む）な場合は、エラー（戻り値1）にする。
             if self.has_invalid_s3_key(key):
                 self.error_log(self.location(), 1, "コピー元S3キーが不正です。")
                 return 1
+            # コピー先ファイルのフルパスを決める。
+            # コピー先が既存のディレクトリの場合は、その配下に、S3キーのファイル名部分でコピーする。
+            # 例）コピー先=/efs/out、キー=test/a.csv → /efs/out/a.csv
             if destination.is_dir():
                 full_file_path = destination / Path(key).name
             else:
+                # コピー先がディレクトリでない場合は、コピー先をファイルのフルパスとして扱う。
+                # 例）コピー先=/efs/out/new.csv → /efs/out/new.csv
                 full_file_path = destination
+            # 1ファイル分のダウンロード処理を行う。
             result = self.download_s3_file_to_efs(s3,bucket, key, full_file_path,over_write)
+            # 戻り値が0以外の場合は、エラー（1または-1）が発生しているため、その戻り値を返す。
             if result != 0:
                 # エラーの場合、エラーヵ所でログを出力しているのでここではログを出力しない
                 return result
+        # 正常終了・エラーのいずれの場合も、S3クライアントを閉じる。
         finally:
             s3.close()
 
@@ -199,7 +259,11 @@ class ApCopyFileS3EfsService(appBase.AppBaseClass):
     # 引数: key - チェック対象のS3キー
     # 戻り値: 不正な場合True、正常な場合False
     def has_invalid_s3_key(self,key: str) -> bool:
+        # S3キーを「/」で区切った各要素に分ける。例）a/b/c.csv → [a, b, c.csv]
         parts = key.split("/")
+        # 次のいずれかに当てはまる場合は、不正（True）とする。
+        #  ・キーが「/」で始まる（絶対パスになる）
+        #  ・「/」で区切った要素に、空（「//」の部分）、「.」、「..」がある
         return key.startswith("/") or any(
         part in ("", ".", "..") for part in parts
     )
@@ -213,24 +277,29 @@ class ApCopyFileS3EfsService(appBase.AppBaseClass):
         #    -1: EFS書込、S3接続、ダウンロードなどの例外。
         # コピー先パスに「..」が含まれる場合は、意図しない場所への書込を防ぐため拒否する。
         result = has_parent_reference(str(full_file_path))
+        # コピー先のフルパスに「..」が含まれる場合は、エラー（戻り値1）にする。
         if result:
             self.error_log(self.location(), 1, "コピー先フルパスが異常です。" )
             return 1
               
         # コピー先に既存ファイルがある場合、上書き可否と書込権限を確認する。
         if Path(full_file_path).is_file():
+            # 上書きなし（false）の場合は、エラー（戻り値1）にする。
             if not over_write:
                 self.error_log(self.location(), 1, "コピー先ファイルが存在し、上書きが許可されていません。" )
                 return 1
+            # 上書きあり（true）でも、既存ファイルに書込権限がない場合は、エラー（戻り値-1）にする。
             if not os.access(full_file_path, os.W_OK):
                 self.error_log(self.location(), -1, "コピー先ファイルに書き込めません。" )
                 return -1
         
         # 一時ファイルを作成するディレクトリとファイル名を取得する。
+        # 例）full_file_path=/efs/out/a.csv → destination_dir=/efs/out、filename=a.csv
         destination_dir = Path(full_file_path).parent
         filename = Path(full_file_path).name
 
         # ダウンロード前にS3上のコピー元オブジェクトを確認する。
+        # S3上にコピー元のオブジェクトがない場合は、エラー（戻り値1）にする。
         if not s3_exists(s3, bucket, key):
             self.error_log(self.location(), 1, "コピー元オブジェクトが存在しません。")
             return 1
@@ -238,11 +307,14 @@ class ApCopyFileS3EfsService(appBase.AppBaseClass):
         # コピー先と同じディレクトリに一時ファイルを作り、不完全なファイルが残るのを防ぐ。
         # 親フォルダが存在しないとエラーになるため、一時ファイル用の親フォルダを作成する。
         destination_dir.mkdir(parents=True, exist_ok=True)
+        # 一時ファイル名は「.コピー先ファイル名.ランダム文字列.part」になる。
+        # （mkstempは、作成したファイルを開いた状態（fd）と、そのパスを返す）
         fd, temporary_name = tempfile.mkstemp(
             dir=destination_dir,
             prefix=f".{filename}.",
             suffix=".part",
         )
+        # fdは使用しないため閉じる。（一時ファイル自体は残る）
         os.close(fd)
         temporary_path = Path(temporary_name)
 
@@ -260,13 +332,16 @@ class ApCopyFileS3EfsService(appBase.AppBaseClass):
             else:
                 # 上書きなし: 競合で先にファイルが作られた場合も上書きしない。
                 try:
+                    # 一時ファイルからコピー先へ、ハードリンクを作成する。コピー先に同名ファイルがある場合は失敗するため、上書きされない。
                     os.link(temporary_path, full_file_path)
+                # 確認後に別プロセスがコピー先ファイルを作成した場合は、上書きしないため、エラー（戻り値1）にする。
                 except FileExistsError:
                     self.error_log(self.location(), 1, "処理中に別プロセスがコピー先ファイルを作成しました。")
                     return 1
         finally:
             # 成功・失敗のどちらでも一時ファイルを残さない。
             temporary_path.unlink(missing_ok=True)
+        # 正常終了のため、0を返却する。
         return 0
 
     def upload_efs_file_to_s3(
@@ -284,15 +359,18 @@ class ApCopyFileS3EfsService(appBase.AppBaseClass):
             return 1
 
         # アップロード直前にコピー元ファイルの存在と読込権限を確認する。
+        # コピー元がファイルでない（存在しない、またはディレクトリ）場合は、エラー（戻り値1）にする。
         if not source_file.is_file():
             self.error_log(self.location(), 1, "コピー元ファイルが存在しません。" )
             return 1
+        # コピー元ファイルに読込権限がない場合は、エラー（戻り値-1）にする。
         if not os.access(source_file, os.R_OK):
             self.error_log(self.location(), -1, "コピー元ファイルを読み込めません。" )
             return -1
 
         try:
             # 上書き不可の場合は、アップロード前にコピー先オブジェクトの存在を確認する。
+            # 上書きなし（false）で、コピー先にすでに同じキーのオブジェクトがある場合は、エラー（戻り値1）にする。
             if not over_write and s3_exists(s3, bucket, key):
                 self.error_log(self.location(), 1,"コピー先オブジェクトが存在し、上書きが許可されていません。",)
                 return 1
@@ -301,17 +379,22 @@ class ApCopyFileS3EfsService(appBase.AppBaseClass):
             s3.upload_file(str(source_file), bucket, key)
         except S3UploadFailedError as exc:
             # S3UploadFailedErrorの原因がNoSuchBucketの場合は個別のエラーとして扱う。
+            # 例外の原因となった元のエラー（ClientError）を取り出す。
             cause = exc.__context__
+            # 原因がClientErrorの場合は、S3のエラーコードを確認する。
             if isinstance(cause, ClientError):
                 code = str(cause.response.get("Error", {}).get("Code", ""))
                 if code == "NoSuchBucket":
                     self.error_log(self.location(), 1, "コピー先バケットが存在しません。" )
                     return 1
+            # バケットなし以外のアップロード失敗は、エラー（戻り値-1）にする。
             self.error_log(self.location(), -1,"S3へのアップロードに失敗しました。",)
             return -1
+        # 上記以外の予期しないエラー（S3への接続エラー、存在確認での権限なしなど）も、エラー（戻り値-1）にする。
         except Exception:
             self.error_log(self.location(), -1,"S3へのアップロードに失敗しました。",)
             return -1
+        # 正常終了のため、0を返却する。
         return 0
     
     def copy_efs_to_s3(self, file: str, file_path: str, over_write: bool) -> int:
@@ -322,27 +405,36 @@ class ApCopyFileS3EfsService(appBase.AppBaseClass):
         #     -1: S3接続、権限、その他アップロード時の例外。
 
         # コピー元がファイルかフォルダかを判定し、アップロード対象を決める。
+        # コピー元のパス。（フォルダ指定の場合はコピー元フォルダ、ファイル指定の場合はコピー元ファイル）
         source_path = Path(file)
 
+        # 【コピー元がフォルダの場合】
         if source_path.is_dir():
             is_directory = True
             # フォルダ配下のファイルを相対パス順に処理できるよう一覧化する。
+            # サブフォルダ配下を含むすべてのパスを取得し、ファイルのみを対象とする。（sortedでパス順に並べる）
             source_files = sorted(path for path in source_path.rglob("*") if path.is_file())
+            # コピー対象のファイルが1件もない場合（空のフォルダ、サブフォルダのみ）は、エラー（戻り値1）にする。
             if not source_files:
                 self.error_log(self.location(), 1, "コピー元フォルダにファイルがありません。" )
                 return 1
+        # コピー元がフォルダでも、存在するファイルでもない場合は、存在しないものとする。
+        # ただし、EFSでは「存在しない」という結果がキャッシュされ、直前に作成されたファイルが見えない場合があるため、再確認する。
         elif not source_path.is_file():
             try:
                 # EFSのネガティブキャッシュを更新するため親ディレクトリを読み、ファイルを再確認する。
                 with os.scandir(source_path.parent) as entries:
                     for _ in entries:
                         pass
+                # 再確認してもファイルでない場合は、エラー（戻り値1）にする。
                 if not source_path.is_file():
                     self.error_log(self.location(), 1, "コピー元ファイルが存在しません。" )
                     return 1
+            # 親ディレクトリが存在しない場合も、コピー元ファイルなしとして、エラー（戻り値1）にする。
             except FileNotFoundError:
                 self.error_log(self.location(), 1, "コピー元ファイルが存在しません。")
                 return 1
+            # 再確認でファイルが見つかった場合は、ファイル指定として処理を続行する。
             is_directory = False
         else:
             #コピー元パスがフィルパス場合
@@ -357,24 +449,31 @@ class ApCopyFileS3EfsService(appBase.AppBaseClass):
             # バケット直下へのファイルコピーでは、コピー元ファイル名をS3キーにする。
             if not key and not is_directory:
                 key = source_path.name
+        # バケット名がない場合、またはフォルダ指定でprefixが「/」で終わらない場合は、エラー（戻り値1）にする。
         except ValueError:
             self.error_log(self.location(), 1, "コピー先S3 URIが不正です。" )
             return 1
 
+        # S3クライアントを作成する。（処理終了時には必ずclose()する）
         s3 = create_s3_client()
         try:
+            # 【フォルダ指定の場合】各ファイルを、コピー先prefixとコピー元フォルダからの相対パスを連結したキーでアップロードする。
             if is_directory:
 
                 # 各ファイルを共通アップロード処理へ渡し、最初のエラーで終了する。
                 for source_file in source_files:
+                    # アップロード先のキー = コピー先prefix + コピー元フォルダからの相対パス。（「/」区切り）
+                    # 例）prefix=test/、ファイル=/efs/out/sub/b.csv（コピー元=/efs/out） → test/sub/b.csv
                     destination_key = (
                         f"{key}{source_file.relative_to(source_path).as_posix()}"
                     )
                     result = self.upload_efs_file_to_s3(
                         s3, source_file, bucket, destination_key, over_write
                     )
+                    # 戻り値が0以外の場合は、エラー（1または-1）が発生しているため、処理を中断してその戻り値を返す。（これより前のファイルはアップロード済み）
                     if result != 0:
                         return result
+                # すべてのファイルをアップロードできた場合は、0を返却する。
                 return 0
 
             # ファイル単体も共通処理でコピー先確認とアップロードを行う。
@@ -394,6 +493,7 @@ class ApCopyFileS3EfsService(appBase.AppBaseClass):
         #     -1: S3接続・権限、EFS書込、転送中などの例外。
 
         try:
+            # 引数のリスト。（コピー元、コピー先、上書きオプション）
             argv = self.argv
 
             # コピー元・コピー先と、任意の上書きオプションだけを受け付ける。
@@ -401,6 +501,7 @@ class ApCopyFileS3EfsService(appBase.AppBaseClass):
                 self.error_log(self.location(), 1, "引数は2個または3個指定してください。")
                 return 1
 
+            # file: コピー元、file_path: コピー先、over_write_flg: 上書きオプション（文字列）。
             file = argv[0]
             file_path = argv[1]
             # 上書きオプションの省略時はtrue（上書きする）として扱う。
@@ -430,16 +531,20 @@ class ApCopyFileS3EfsService(appBase.AppBaseClass):
                 return 1
 
             # S3 URIの有無で方向を決める。一方だけがS3である必要がある。
+            # コピー元・コピー先が、それぞれS3 URIで始まるかどうか。（True/False）
             source_is_s3 = file.startswith(S3_PREFIX)
             destination_is_s3 = file_path.startswith(S3_PREFIX)
 
+            # 両方S3、または両方EFSの場合は、エラー（戻り値1）にする。
             if source_is_s3 == destination_is_s3:
                 self.error_log(self.location(), 1, "コピー元またはコピー先の一方だけにS3 URIを指定してください。")
                 return 1
 
             # 方向ごとの処理に委譲する。
             if source_is_s3:
+                # コピー元がS3の場合（S3⇒EFS）。
                 return self.copy_s3_to_efs(file, file_path, over_write)
+            # コピー元がEFSの場合（EFS⇒S3）。
             return self.copy_efs_to_s3(file, file_path, over_write)
 
         except Exception:
