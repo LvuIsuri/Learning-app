@@ -1,53 +1,102 @@
-【メモ】ファイルコピー（S3→EFS）環境構築・実行コマンド
+【S3 → EFS ファイルコピー：別マシンでの環境構築・実行】
 
-   
-■ 1. 環境構築（初回のみ）
-mkdir -p ~/s3efs && cd ~/s3efs
+注意:
+- テストはローカルのFlociだけに接続すること。
+- TEST_S3_ENDPOINT_URLに実S3のURLを指定しないこと。
+- テスト実行時、test-bucket内のオブジェクトは削除される。
+- EFS_TEST_DIR/outはテストごとに削除・再作成される。
+- AP_SVR_IDは実行環境の設定に合わせること。大文字・小文字も確認する。
+
+
+■ 1. Python仮想環境の作成（初回のみ）
+
+mkdir -p "$HOME/s3efs"
+cd "$HOME/s3efs"
 python3 -m venv .venv
 source .venv/bin/activate
-pip install boto3 pytest awscli
-python -m pip install pytest-cov
+python -m pip install --upgrade pip
+python -m pip install boto3 pytest awscli pytest-cov
+
+
+■ 2. Flociの起動
+
+初回:
 docker pull floci/floci:latest
+docker run -d --name floci -p 4566:4566 floci/floci:latest
 
-■ 2. Floci（S3エミュレータ）
-起動（初回）  docker run -d --name floci -p 4566:4566 floci/floci:latest
-再起動        docker start floci
-停止          docker stop floci
-確認          docker ps
-疎通確認      curl -s http://localhost:4566/_localstack/health
+2回目以降:
+docker start floci
 
-■ 3. ターミナルを開くたびに実行
-cd ~/s3efs
-source .venv/bin/activate
-export TEST_S3_ENDPOINT_URL=http://localhost:4566 AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=ap-northeast-1
+起動確認:
+docker ps
+curl -s http://localhost:4566/_localstack/health
 
 
-■ 4. テストデータの作成（Flociを再起動したら毎回）
-	printf 'a,b\n1,2\n' > sample.csv
-	aws --endpoint-url $TEST_S3_ENDPOINT_URL s3 mb s3://test-bucket
-	aws --endpoint-url $TEST_S3_ENDPOINT_URL s3 cp sample.csv s3://test-bucket/test/sample.csv
-	mkdir -p ~/efs_test/out
+■ 3. 環境変数の設定（ターミナルを開くたび）
 
-■ 5. 実行
-         # 新規
-python fileCopyS3Efs.py s3://test-bucket/test/sample.csv ~/efs_test/out/new.csv true     # 上書き
-python fileCopyS3Efs.py s3://test-bucket/test/sample.csv ~/efs_test/out/new.csv false    # 上書きなし
-python fileCopyS3Efs.py s3://test-bucket/test/ ~/efs_test/out                  # ディレクトリ指定
-echo $?                                                                           
+次のAP_HOMEは、RE71をcloneしたディレクトリに変更する。
 
-■ 6.環境変数
-export AP_HOME=/home/bttranvu/copyfile/kikin_on/home1/RE/RE71
-export AP_SVR_ID=RE_LOCAl
-export EFS_TEST_DIR=~/efs_test
+export AP_HOME=/path/to/RE71
+export EFS_TEST_DIR="$HOME/efs_test"
+export AP_SVR_ID=RE_LOCAL
+
+export TEST_S3_ENDPOINT_URL=http://localhost:4566
+export AWS_ACCESS_KEY_ID=test
+export AWS_SECRET_ACCESS_KEY=test
+export AWS_DEFAULT_REGION=ap-northeast-1
+
+※ AP_SVR_ID=RE_LOCALは例。対象マシンの設定値を確認して指定する。
+※ TEST_S3_ENDPOINT_URLはローカルFlociのURLにする。
 
 
-■ 7. pytest（試験ファイル作成後）
-pytest -v
+■ 4. 手動実行用データの作成
+
+mkdir -p "$EFS_TEST_DIR/out"
+printf 'a,b\n1,2\n' > "$HOME/sample.csv"
+
+aws --endpoint-url "$TEST_S3_ENDPOINT_URL" s3 mb s3://test-bucket
+aws --endpoint-url "$TEST_S3_ENDPOINT_URL" s3 cp \
+  "$HOME/sample.csv" s3://test-bucket/test/sample.csv
+
+※ pytestではテストfixtureがtest-bucketを初期化するため、この手順は手動実行時に使用する。
+※ bucketがすでにある場合、s3 mbでエラーになることがある。
+
+
+■ 5. コピーコマンドの実行
+
+cd "$AP_HOME/bin/apInfra/py"
+source "$HOME/s3efs/.venv/bin/activate"
+
+S3 → EFS（上書きする）:
+python fileCopyS3Efs.py s3://test-bucket/test/sample.csv "$EFS_TEST_DIR/out/new.csv" true
+
+S3 → EFS（上書きしない）:
+python fileCopyS3Efs.py s3://test-bucket/test/sample.csv "$EFS_TEST_DIR/out/new.csv" false
+
+S3フォルダ → EFSフォルダ:
+python fileCopyS3Efs.py s3://test-bucket/test/ "$EFS_TEST_DIR/out"
+
+■ 6. pytestの実行
+
+cd "$AP_HOME/bin/apInfra/py"
+source "$HOME/s3efs/.venv/bin/activate"
+
+全テスト:
 python -m pytest -v test_fileCopyS3EfsService.py
 
-python -m pytest -v test_fileCopyS3EfsService.py;;test1
+test1だけ:
+python -m pytest -v test_fileCopyS3EfsService.py::test1
+
+※ pytestの個別指定に「;;test1」は使わない。
 
 
+■ 7. Flociの停止・再起動
 
+停止:
+docker stop floci
 
+再起動:
+docker start floci
 
+状態確認:
+docker ps
