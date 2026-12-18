@@ -1,102 +1,39 @@
-【S3 → EFS ファイルコピー：別マシンでの環境構築・実行】
+年末業務報告（ねんまつぎょうむほうこく）
 
-注意:
-- テストはローカルのFlociだけに接続すること。
-- TEST_S3_ENDPOINT_URLに実S3のURLを指定しないこと。
-- テスト実行時、test-bucket内のオブジェクトは削除される。
-- EFS_TEST_DIR/outはテストごとに削除・再作成される。
-- AP_SVR_IDは実行環境の設定に合わせること。大文字・小文字も確認する。
+これまで、主（おも）にS3からEFSへのファイルコピー機能（きのう）の開発（かいはつ）と、ベトナムからの新入社員（しんにゅうしゃいん）の研修（けんしゅう）を担当（たんとう）してきました。
 
+1. S3からEFSへのファイルコピー機能の開発について
 
-■ 1. Python仮想環境の作成（初回のみ）
+現在（げんざい）、S3からEFSへのファイルコピー機能（きのう）について、製造（せいぞう）と単体試験（たんたいしけん）を終（お）え、レビューに向（む）けて準備（じゅんび）を進（すす）めています。
 
-mkdir -p "$HOME/s3efs"
-cd "$HOME/s3efs"
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install --upgrade pip
-python -m pip install boto3 pytest awscli pytest-cov
+作業中（さぎょうちゅう）は、一杉（いちすぎ）さんと相談（そうだん）しながら、処理内容（しょりないよう）の確認（かくにん）や必要（ひつよう）な修正（しゅうせい）を行（おこな）ってきました。
 
+今後（こんご）も引（ひ）き続（つづ）き、一杉さんと相談しながら機能（きのう）を改善（かいぜん）し、来週（らいしゅう）は幸川（こうかわ）さんにレビューしていただく予定（よてい）です。
 
-■ 2. Flociの起動
+レビューで指摘（してき）された内容（ないよう）にも対応（たいおう）し、年末休暇（ねんまつきゅうか）に入（はい）る前（まえ）の12月25日（じゅうにがつにじゅうごにち）までに、一杉さんへの引（ひ）き継（つ）ぎを完了（かんりょう）することを目標（もくひょう）としています。
 
-初回:
-docker pull floci/floci:latest
-docker run -d --name floci -p 4566:4566 floci/floci:latest
+2. 新入社員の研修について
 
-2回目以降:
-docker start floci
+開発業務（かいはつぎょうむ）と並行（へいこう）して、ベトナムからの新入社員であるチャンさんの研修も担当しています。
 
-起動確認:
-docker ps
-curl -s http://localhost:4566/_localstack/health
+現在、チャンさんはベトナムからリモートで研修を受（う）けています。
 
+10月（じゅうがつ）から12月（じゅうにがつ）までの3か月間（さんかげつかん）は、主（おも）にビジネス日本語（にほんご）や日常会話（にちじょうかいわ）を中心（ちゅうしん）に研修を行（おこな）ってきました。
 
-■ 3. 環境変数の設定（ターミナルを開くたび）
+来年（らいねん）1月（いちがつ）からは、日本語の研修を続（つづ）けながら、技術面（ぎじゅつめん）の研修も追加（ついか）する予定です。
 
-次のAP_HOMEは、RE71をcloneしたディレクトリに変更する。
+具体的（ぐたいてき）には、プログラミング言語（げんご）のPythonを教（おし）え、入社後（にゅうしゃご）の実際（じっさい）の業務（ぎょうむ）に必要な知識（ちしき）を身（み）につけてもらいたいと考（かんが）えています。
 
-export AP_HOME=/path/to/RE71
-export EFS_TEST_DIR="$HOME/efs_test"
-export AP_SVR_ID=RE_LOCAL
+3. 今後の目標について
 
-export TEST_S3_ENDPOINT_URL=http://localhost:4566
-export AWS_ACCESS_KEY_ID=test
-export AWS_SECRET_ACCESS_KEY=test
-export AWS_DEFAULT_REGION=ap-northeast-1
+開発業務については、レビューでの指摘事項（してきじこう）に対応し、S3からEFSへのファイルコピー機能を完成（かんせい）させ、予定（よてい）どおりに引き継ぎを行いたいと思います。
 
-※ AP_SVR_ID=RE_LOCALは例。対象マシンの設定値を確認して指定する。
-※ TEST_S3_ENDPOINT_URLはローカルFlociのURLにする。
+また、チャンさんは私（わたし）に続（つづ）く2人目（ふたりめ）の外国人社員（がいこくじんしゃいん）になるため、私が日本で働（はたら）く中（なか）で学（まな）んだ経験（けいけん）を伝（つた）えていきたいと考えています。
 
+技術的（ぎじゅつてき）な知識だけでなく、日本の会社（かいしゃ）でのコミュニケーションや仕事（しごと）の進（すす）め方（かた）についても共有（きょうゆう）したいと思います。
 
-■ 4. 手動実行用データの作成
+チャンさんが入社後、できるだけ早（はや）く職場環境（しょくばかんきょう）に慣（な）れ、チームの業務に貢献（こうけん）できるようにサポートしていきたいです。
 
-mkdir -p "$EFS_TEST_DIR/out"
-printf 'a,b\n1,2\n' > "$HOME/sample.csv"
+来年も、自分自身（じぶんじしん）のスキルアップを目指（めざ）しながら、担当業務をしっかり進め、新（あたら）しいメンバーのサポートにも取（と）り組（く）んでいきたいと思います。
 
-aws --endpoint-url "$TEST_S3_ENDPOINT_URL" s3 mb s3://test-bucket
-aws --endpoint-url "$TEST_S3_ENDPOINT_URL" s3 cp \
-  "$HOME/sample.csv" s3://test-bucket/test/sample.csv
-
-※ pytestではテストfixtureがtest-bucketを初期化するため、この手順は手動実行時に使用する。
-※ bucketがすでにある場合、s3 mbでエラーになることがある。
-
-
-■ 5. コピーコマンドの実行
-
-cd "$AP_HOME/bin/apInfra/py"
-source "$HOME/s3efs/.venv/bin/activate"
-
-S3 → EFS（上書きする）:
-python fileCopyS3Efs.py s3://test-bucket/test/sample.csv "$EFS_TEST_DIR/out/new.csv" true
-
-S3 → EFS（上書きしない）:
-python fileCopyS3Efs.py s3://test-bucket/test/sample.csv "$EFS_TEST_DIR/out/new.csv" false
-
-S3フォルダ → EFSフォルダ:
-python fileCopyS3Efs.py s3://test-bucket/test/ "$EFS_TEST_DIR/out"
-
-■ 6. pytestの実行
-
-cd "$AP_HOME/bin/apInfra/py"
-source "$HOME/s3efs/.venv/bin/activate"
-
-全テスト:
-python -m pytest -v test_fileCopyS3EfsService.py
-
-test1だけ:
-python -m pytest -v test_fileCopyS3EfsService.py::test1
-
-※ pytestの個別指定に「;;test1」は使わない。
-
-
-■ 7. Flociの停止・再起動
-
-停止:
-docker stop floci
-
-再起動:
-docker start floci
-
-状態確認:
-docker ps
+以上（いじょう）です。ありがとうございました。
